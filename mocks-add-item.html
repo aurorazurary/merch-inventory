@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Simpler Add Item</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    color-scheme: light;
+    --mint: #c6fbdc; --aqua: #73dfd7; --teal-700: #107673; --teal-950: #073130;
+    --pink: #ffcfdc; --butter: #ffeeb0; --sky: #c4defc; --lilac: #ddd0fb;
+    --bg: #fff6e3; --dots: #f6dfa6; --surface: #fffdf7; --ink: #5d4037; --muted: #7d6258; --soft: #c9a99a;
+    --shadow: 3px 3px 0 var(--ink); --shadow-sm: 2px 2px 0 var(--ink);
+    --hfont: Gaegu, cursive;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f1ebdf; color: var(--ink); font: 15px/1.5 Nunito, system-ui, "PingFang SC", sans-serif; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 28px 16px 60px; }
+  h1 { font: 700 34px/1.1 var(--hfont); margin: 0 0 6px; }
+  .lead { max-width: 72ch; margin: 0 0 20px; color: var(--muted); }
+  .compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 30px; }
+  .compare div { background: var(--surface); border: 2px solid var(--ink); border-radius: 16px; box-shadow: var(--shadow-sm); padding: 12px 16px; }
+  .compare b { font: 700 20px var(--hfont); display: block; }
+  .compare ul { margin: 6px 0 0; padding-left: 18px; }
+  .phones { display: flex; flex-wrap: wrap; gap: 26px; }
+  .cap { max-width: 300px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .cap b { color: var(--ink); display: block; font: 700 19px var(--hfont); }
+
+  /* phone */
+  .phone { width: 300px; height: 640px; border-radius: 34px; padding: 9px; background: #3b2d28; box-shadow: 0 14px 30px rgb(60 40 30 / .2); }
+  .screen { height: 100%; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.35;
+    background-color: var(--bg); background-image: radial-gradient(var(--dots) 2.2px, transparent 2.6px); background-size: 16px 16px; }
+  .head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+  .head h3 { font: 700 23px/1 var(--hfont); margin: 0; flex: 1; }
+  .x { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--ink); background: var(--surface); display: grid; place-items: center; font-weight: 800; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px; border: 1.5px solid var(--ink); border-radius: 99px; background: var(--mint); font-weight: 800; font-size: 11px; white-space: nowrap; }
+  .body { flex: 1; overflow: hidden; padding: 0 14px; }
+  .photo { height: 150px; border: 2px solid var(--ink); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; position: relative; background: #c9a27a; }
+  .photo svg { width: 100%; height: 100%; display: block; }
+  .photo.small { height: 74px; width: 74px; flex: none; }
+  .guess { margin: 10px 0 12px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 2px solid var(--ink); border-radius: 14px; background: var(--lilac); box-shadow: var(--shadow-sm); }
+  .guess p { margin: 0; flex: 1; font-size: 12px; }
+  .guess b { display: block; font-size: 12.5px; }
+  .use { padding: 5px 10px; border-radius: 10px; border: 2px solid var(--ink); background: var(--surface); font-weight: 800; font-size: 12px; }
+  .label { font-weight: 800; font-size: 11.5px; color: var(--muted); margin: 10px 0 5px; display: flex; justify-content: space-between; }
+  .label i { font-style: normal; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 4px 10px; border-radius: 99px; border: 1.5px solid var(--ink); background: var(--surface); font-weight: 700; font-size: 12px; white-space: nowrap; }
+  .chip.on { box-shadow: var(--shadow-sm); border-width: 2px; }
+  .chip.ghost { border-style: dashed; color: var(--muted); }
+  .input { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 11px; border: 2px solid var(--ink); border-radius: 12px; background: var(--surface); }
+  .input.empty { color: var(--muted); }
+  .input .big { font: 700 26px/1 var(--hfont); flex: 1; }
+  .recent { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+  .recent .chip { font-size: 11px; padding: 2px 8px; border-color: var(--soft); background: var(--bg); }
+  .fold { display: flex; align-items: center; gap: 8px; padding: 9px 11px; margin-top: 8px; border: 2px solid var(--ink); border-radius: 14px; background: var(--surface); }
+  .fold .t { font-weight: 800; }
+  .fold .s { flex: 1; text-align: right; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fold .s.filled { color: var(--ink); font-weight: 700; }
+  .fold .add { color: var(--teal-700); font-weight: 800; }
+  .open { margin-top: 8px; padding: 10px 11px 12px; border: 2px solid var(--ink); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-sm); }
+  .open .top { display: flex; justify-content: space-between; font-weight: 800; }
+  .open .top span { color: var(--muted); font-weight: 700; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .foot { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 2px solid var(--ink); background: var(--surface); }
+  .btn { flex: 1; display: flex; justify-content: center; align-items: center; gap: 4px; padding: 9px; border-radius: 13px; border: 2px solid var(--ink); background: var(--surface); font-weight: 800; box-shadow: var(--shadow-sm); }
+  .btn.primary { background: var(--aqua); flex: 1.6; }
+  .note { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .mini { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+  .mini .who b { display: block; font: 700 20px/1.1 var(--hfont); }
+  .spark { width: 18px; flex: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Simpler "add item" · mock</h1>
+  <p class="lead">The same item at four moments. Only three things are asked up front: what it is, which series, and where it goes. Everything else is folded away, opened only when you want it, and filled mostly by tapping chips instead of typing.</p>
+
+  <div class="compare">
+    <div><b>Today</b>
+      <ul><li>16 fields on one long page, all visible at once</li><li>Mostly blank boxes to type into</li><li>Name is required to make an item look sorted</li></ul></div>
+    <div><b>This mock</b>
+      <ul><li>3 quick questions, answered with taps</li><li>Price, where I got it and details fold away, and show a one-line summary once filled</li><li>The name is made for you ("Mio · Badge"); change it under More</li><li>Remembers your last series, box, currency and shop</li><li>"Save &amp; next" walks through a whole batch</li></ul></div>
+  </div>
+
+  <div class="phones" id="phones"></div>
+</div>
+
+<script>
+const SPARK = '<svg class="spark" viewBox="0 0 24 24" fill="#6a55b0"><path d="M12 2l2.200 6.800L21 11l-6.800 2.200L12 20l-2.200-6.800L3 11l6.800-2.200z"/></svg>';
+const BADGE = `<svg viewBox="0 0 300 150" preserveAspectRatio="xMidYMid slice"><rect width="300" height="150" fill="#c9a27a"/><g stroke="rgba(90,60,30,.16)" stroke-width="2"><path d="M0 20h300M0 55h300M0 92h300M0 128h300"/></g><circle cx="153" cy="78" r="58" fill="rgba(0,0,0,.2)"/><circle cx="150" cy="75" r="58" fill="#fff"/><circle cx="150" cy="75" r="52" fill="#ffcfdc"/><circle cx="150" cy="80" r="28" fill="#ffe3d1"/><path d="M121 72a29 29 0 0 1 58 0" fill="#7b5cd6"/><circle cx="140" cy="83" r="4" fill="#2b3a67"/><circle cx="160" cy="83" r="4" fill="#2b3a67"/><text x="150" y="122" font-size="11" font-weight="700" text-anchor="middle" fill="#7b2d4f" font-family="sans-serif">HAPPY BIRTHDAY</text></svg>`;
+
+const types = [['Badge 吧唧', 'var(--pink)'], ['Acrylic stand 立牌', 'var(--sky)'], ['Plush', 'var(--butter)'], ['Figure', 'var(--lilac)'], ['Card', 'var(--mint)']];
+const typeChips = (on) => types.map(([n, c]) => `<span class="chip ${n === on ? 'on' : ''}" style="background:${n === on ? c : c.replace(')', ')')};${n === on ? '' : 'opacity:.85'}">${n}</span>`).join('') + '<span class="chip ghost">+ more</span>';
+const fold = (t, s, filled) => `<div class="fold"><span class="t">${t}</span><span class="s ${filled ? 'filled' : ''}">${s}</span>${filled ? '<span>›</span>' : '<span class="add">+ Add</span>'}</div>`;
+const head = (title, extra = '') => `<div class="head"><h3>${title}</h3>${extra}<span class="x">✕</span></div>`;
+const foot = (left) => `<div class="foot"><span class="btn">${left}</span><span class="btn primary">Save &amp; next <span class="pill" style="background:var(--surface)">4 left</span></span></div>`;
+const mini = (sub) => `<div class="mini"><div class="photo small">${BADGE}</div><div class="who"><b>Mio · Badge</b><span class="note">${sub}</span></div></div>`;
+
+const screens = [
+  ['1 · Quick add', 'Right after a photo. The three questions are all taps: a type chip, a recent series, and the box you were filling. If sorting already ran, its guess sits on top and one tap fills everything.',
+  head('New item', '<span class="pill">1 of 5</span>') + `<div class="body">
+    <div class="photo">${BADGE}</div>
+    <div class="guess">${SPARK}<p><b>Looks like a Badge</b>Star Parade · Mio · 90% sure</p><span class="use">Use</span></div>
+    <div class="label">What is it?</div><div class="chips">${typeChips('')}</div>
+    <div class="label">Series</div><div class="input empty">Type or pick…</div>
+    <div class="recent"><span class="chip">Star Parade</span><span class="chip">Moss Garden</span><span class="chip">Ensemble ★</span></div>
+    <div class="label">Goes in</div><div class="chips"><span class="chip on" style="background:var(--sky)">📦 Blue box 3 ▾</span></div>
+  </div>` + foot('Save')],
+
+  ['2 · Answered', 'After "Use" (or three taps). The item is already complete enough to save. Price, where you got it and the extra details are folded rows you can skip.',
+  head('New item', '<span class="pill">1 of 5</span>') + `<div class="body">
+    ${mini('Star Parade · in Blue box 3')}
+    <div class="label">What is it?</div><div class="chips">${typeChips('Badge 吧唧')}</div>
+    <div class="label">Series <i>character: Mio</i></div><div class="input">Star Parade</div>
+    <div class="label" style="margin-top:14px">Optional</div>
+    ${fold('Price', 'skip if you don’t know')}
+    ${fold('Where I got it', 'shop, source, country')}
+    ${fold('More', 'name, Pokémon, notes')}
+  </div>` + foot('Save')],
+
+  ['3 · Price opened', 'One big number, the currency you used last, and chips instead of a date picker. "Not sure" is a tap, not a checkbox hunt; a range only appears if you ask for it.',
+  head('Price') + `<div class="body">
+    ${mini('Star Parade · in Blue box 3')}
+    <div class="open">
+      <div class="top">Price <span>done ✓</span></div>
+      <div class="label">I paid</div>
+      <div class="row"><div class="input" style="flex:1"><span class="big">1,200</span></div><span class="chip on" style="background:var(--butter)">JPY ▾</span></div>
+      <div class="chips" style="margin-top:8px"><span class="chip">Exact</span><span class="chip on" style="background:var(--lilac)">~ About (estimate)</span></div>
+      <div class="label">When</div>
+      <div class="chips"><span class="chip">Today</span><span class="chip on" style="background:var(--mint)">Pick a date</span><span class="chip">Not sure…</span></div>
+      <div class="input" style="margin-top:7px">5 Jun 2024</div>
+      <div class="note">Bought with other things? <b style="color:var(--teal-700)">Make a bundle</b></div>
+    </div>
+    ${fold('Where I got it', 'shop, source, country')}
+  </div>` + foot('Back')],
+
+  ['4 · Where I got it, then all done', 'Your usual places come first as chips. Folded rows show a one-line summary, so the finished item reads at a glance.',
+  head('New item', '<span class="pill">1 of 5</span>') + `<div class="body">
+    ${mini('Star Parade · in Blue box 3')}
+    <div class="open">
+      <div class="top">Where I got it <span>done ✓</span></div>
+      <div class="label">From</div>
+      <div class="chips"><span class="chip on" style="background:var(--pink)">Mercari</span><span class="chip">Animate</span><span class="chip">Friend’s gift</span><span class="chip">Blind box</span><span class="chip">Kuji</span><span class="chip ghost">+ other</span></div>
+      <div class="label">Country</div>
+      <div class="chips"><span class="chip on" style="background:var(--sky)">Japan</span><span class="chip">China</span><span class="chip">Singapore</span></div>
+    </div>
+    ${fold('Price', '~¥1,200 · 5 Jun 2024', true)}
+    ${fold('More', 'name, Pokémon, notes')}
+  </div>` + foot('Save')],
+];
+
+document.getElementById('phones').innerHTML = screens.map(([t, c, html]) =>
+  `<div><div class="phone"><div class="screen">${html}</div></div><div class="cap"><b>${t}</b>${c}</div></div>`).join('');
+</script>
+</body>
+</html>

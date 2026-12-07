@@ -19,6 +19,12 @@ const TABS: [Tab, string, string][] = [
   ['settings', 'Settings', 'M5 7h14M5 12h14M5 17h14M9 5v4M15 10v4M8 15v4'],
 ];
 
+/** The box I put something in most recently, so a new item starts there. */
+function lastBox(): string | null {
+  const recent = [...getState().items].sort((a, b) => b.updatedAt - a.updatedAt);
+  return recent.find((i) => i.containerId)?.containerId ?? null;
+}
+
 export function App() {
   const s = useStore();
   const [tab, setTab] = useState<Tab>('items');
@@ -40,8 +46,8 @@ export function App() {
         containerId={camera.containerId}
         onDone={(ids) => {
           setCamera(null);
-          // One shot: fill it in right away. Many shots: they wait as unsorted items.
-          if (ids.length === 1) setEditing(getState().items.find((i) => i.id === ids[0]) ?? null);
+          // Open the first shot; "Save & next" then walks through the rest of the batch.
+          if (ids.length) setEditing(getState().items.find((i) => i.id === ids[0]) ?? null);
         }}
       />
     );
@@ -50,7 +56,7 @@ export function App() {
     <div className="app">
       <div className="gingham" aria-hidden />
       <main>
-        {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem())} onSort={() => setSorting('sort')} onReview={() => setSorting('review')} />}
+        {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem({ containerId: lastBox() }))} onSort={() => setSorting('sort')} onReview={() => setSorting('review')} />}
         {tab === 'boxes' && <ContainersView onEdit={setEditing} onCapture={(containerId) => setCamera({ containerId })} />}
         {tab === 'money' && <MoneyView />}
         {tab === 'settings' && <SettingsView />}
@@ -67,7 +73,7 @@ export function App() {
         {TABS.slice(2).map((t) => <TabButton key={t[0]} t={t} on={tab === t[0]} go={setTab} />)}
       </nav>
 
-      {editing && <ItemForm key={editing.id} item={editing} onClose={() => setEditing(null)} onEditBundle={(id) => { setEditing(null); setBundle({ id }); }} />}
+      {editing && <ItemForm key={editing.id} item={editing} onNext={setEditing} onClose={() => setEditing(null)} onEditBundle={(id) => { setEditing(null); setBundle({ id }); }} />}
       {sorting === 'sort' && <SortSheet onClose={() => setSorting(null)} onReview={() => setSorting('review')} />}
       {sorting === 'review' && <ReviewSheet onClose={() => setSorting(null)} />}
       {bundle && <BundleSheet bundleId={bundle.id} itemIds={bundle.itemIds} onClose={() => setBundle(null)} />}
