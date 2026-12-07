@@ -1,0 +1,172 @@
+import { useMemo, useState } from 'react';
+import { containerPath, fmt, itemCost } from './money';
+import { put, remove, useStore } from './store';
+import type { Item } from './types';
+import { ContainerSelect, Help, Mascot, Photo, Sheet, typeColor } from './ui';
+
+export function ItemCard({ item, selected, onClick }: { item: Item; selected?: boolean; onClick: () => void }) {
+  const s = useStore();
+  const cost = itemCost(item, s);
+  const type = s.types.find((t) => t.id === item.typeId);
+  const unsorted = !item.name && !item.series && !item.typeId;
+  return (
+    <button className={`card item ${selected ? 'selected' : ''}`} onClick={onClick}>
+      <Photo id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
+      <div className="item-body">
+        <div className="item-name">{item.name || item.character || (unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
+        <div className="muted clip">{[item.series, item.name ? item.character : ''].filter(Boolean).join(' · ') || (unsorted ? 'Tap to fill in' : '')}</div>
+        <div className="item-meta">
+          {type && <span className="tag" style={{ background: typeColor(type.id) }}>{type.name}</span>}
+          {cost && (
+            <span className={cost.estimated || cost.shared ? 'tag flag' : 'tag plain'}>
+              {cost.estimated || cost.shared ? '~' : ''}
+              {fmt(cost.amount, cost.currency)}
+            </span>
+          )}
+        </div>
+        {item.containerId && <div className="muted clip where">{containerPath(item.containerId, s.containers)}</div>}
+      </div>
+    </button>
+  );
+}
+
+export function ItemsView({ onEdit, onBundle, onAddBlank }: { onEdit: (i: Item) => void; onBundle: (ids: string[]) => void; onAddBlank: () => void }) {
+  const s = useStore();
+  const [q, setQ] = useState('');
+  const [type, setType] = useState('');
+  const [series, setSeries] = useState('');
+  const [sel, setSel] = useState<Set<string> | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [dest, setDest] = useState<string | null>(null);
+
+  const isUnsorted = (i: Item) => !i.name && !i.series && !i.typeId;
+  const unsortedCount = s.items.filter(isUnsorted).length;
+  const seriesList = useMemo(() => [...new Set(s.items.map((i) => i.series).filter(Boolean))].sort(), [s.items]);
+
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return s.items
+      .filter((i) => (type === '__unsorted' ? isUnsorted(i) : !type || i.typeId === type))
+      .filter((i) => !series || i.series === series)
+      .filter((i) => {
+        if (!needle) return true;
+        const hay = [i.name, i.series, i.character, i.pokemon, i.notes, i.place, i.source, i.country, containerPath(i.containerId, s.containers)].join(' ').toLowerCase();
+        return hay.includes(needle);
+      })
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }, [s.items, s.containers, q, type, series]);
+
+  const toggle = (id: string) => {
+    const n = new Set(sel);
+    n.has(id) ? n.delete(id) : n.add(id);
+    setSel(n);
+  };
+
+  return (
+    <div className="view">
+      <header className="view-head">
+        <h1>My merch</h1>
+        <span className="count">{s.items.length}</span>
+        <span className="grow" />
+        {s.items.length > 0 && (
+          <button className="btn small" onClick={() => setSel(sel ? null : new Set())}>
+            {sel ? 'Cancel' : 'Select'}
+          </button>
+        )}
+        <Mascot />
+      </header>
+
+      <Help id="items">
+        Tap the camera button to photograph your goods one after another. Photos stay inside this app, not in your phone's album. Each shot becomes an
+        unsorted item you can fill in later.
+      </Help>
+
+      {s.items.length > 0 && (
+        <div className="filters">
+          <input type="search" placeholder="Search name, series, box…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
+            <option value="">All types</option>
+            {unsortedCount > 0 && <option value="__unsorted">Unsorted ({unsortedCount})</option>}
+            {s.types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          {seriesList.length > 0 && (
+            <select value={series} onChange={(e) => setSeries(e.target.value)} aria-label="Series">
+              <option value="">All series</option>
+              {seriesList.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      {s.items.length === 0 ? (
+        <div className="empty">
+          <Mascot />
+          <p>Nothing recorded yet.</p>
+          <p className="muted">Start with the camera button below, or</p>
+          <button className="btn" onClick={onAddBlank}>
+            Add an item without a photo
+          </button>
+        </div>
+      ) : shown.length === 0 ? (
+        <p className="muted pad">No items match.</p>
+      ) : (
+        <div className="item-grid">
+          {shown.map((i) => (
+            <ItemCard key={i.id} item={i} selected={sel?.has(i.id)} onClick={() => (sel ? toggle(i.id) : onEdit(i))} />
+          ))}
+        </div>
+      )}
+
+      {sel && (
+        <div className="actionbar">
+          <span>{sel.size} selected</span>
+          <span className="grow" />
+          <button className="btn small" disabled={!sel.size} onClick={() => setMoving(true)}>
+            Move
+          </button>
+          <button className="btn small" disabled={sel.size < 2} onClick={() => { onBundle([...sel]); setSel(null); }}>
+            Bundle
+          </button>
+          <button
+            className="btn small danger"
+            disabled={!sel.size}
+            onClick={async () => {
+              if (!confirm(`Delete ${sel.size} item(s) and their photos?`)) return;
+              for (const id of sel) await remove('items', id);
+              setSel(null);
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      )}
+
+      {moving && sel && (
+        <Sheet
+          title={`Move ${sel.size} item(s)`}
+          onClose={() => setMoving(false)}
+          footer={
+            <button
+              className="btn primary grow"
+              onClick={async () => {
+                for (const i of s.items.filter((x) => sel.has(x.id))) await put('items', { ...i, containerId: dest });
+                setMoving(false);
+                setSel(null);
+              }}
+            >
+              Move here
+            </button>
+          }
+        >
+          <ContainerSelect value={dest} onChange={setDest} />
+        </Sheet>
+      )}
+    </div>
+  );
+}

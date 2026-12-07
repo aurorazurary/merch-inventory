@@ -1,0 +1,9 @@
+{
+  "name": "Merch Inventory",
+  "short_name": "Merch",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#fff6e3",
+  "theme_color": "#c4defc",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
