@@ -1,0 +1,177 @@
+"""Mass sorting for Merch Inventory, run on a laptop.
+
+1. In the app: Items -> Sort with AI -> Export. You get merch-sort-batch-....json.
+2. Run:   python tools/sort_with_soclaas.py merch-sort-batch-....json
+3. In the app: Sort with AI -> Import the merch-sort-results-....json this writes, then review.
+
+It sends each photo to a vision model on an OpenAI-style API (by default the NUS SoC
+gateway, SoClaaS, model qwen3-vl:32b) and asks for every item in the photo: where it is,
+what it is, which series and character. Photos with several items are cut into separate
+items when the results are imported.
+
+The key is read from the SOCLAAS_API_KEY environment variable, or from a .env file given
+with --env. It is never written anywhere. Standard library only; Python 3.9+.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+DEFAULT_BASE = "https://soclaas-api.comp.nus.edu.sg/v1"
+DEFAULT_MODEL = "qwen3-vl:32b"
+
+PROMPT = """You sort a collector's anime and game merchandise (谷子).
+The photo shows one or more items laid out together. Find EVERY separate item.
+Ignore the table, the floor, hands and packaging scraps that are not items.
+
+For each item give:
+- "bbox_2d": [x1, y1, x2, y2] around the whole item, on a 0-1000 scale of the image width and height.
+- "type": exactly one of these types: {types}.
+  If none fits, write "NEW: <short name>" (for example "NEW: Pin badge set").
+- "series": the anime, game or franchise. Prefer a name from this list when it is the same series: {series}.
+- "character": the character shown. Prefer a name from this list when it is the same character: {characters}.
+- "pokemon": the Pokémon's English name if a Pokémon is shown, otherwise "".
+- "name": a short label for the item, e.g. "Mio birthday badge".
+- "confidence": 0 to 1, how sure you are about series and character together.
+Read any printed text (logos, names, Japanese or Chinese) as clues. Use "" when you do not know; do not guess wildly.
+
+Reply with a JSON array only, no other text:
+[{{"bbox_2d":[...],"type":"...","series":"...","character":"...","pokemon":"","name":"...","confidence":0.8}}]"""
+
+
+def load_env(path):
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def ask(base, key, model, prompt, photo, timeout=180):
+    body = {
+        "model": model,
+        "temperature": 0.1,
+        "max_tokens": 1500,
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": photo}},
+        ]}],
+    }
+    req = urllib.request.Request(
+        base.rstrip("/") + "/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)["choices"][0]["message"]["content"]
+
+
+def parse(text):
+    """Pull the JSON array out of the reply, even when wrapped in ``` fences or extra words."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end < start:
+        raise ValueError("no JSON array in reply")
+    data = json.loads(text[start:end + 1])
+    return data if isinstance(data, list) else [data]
+
+
+def clean(obj, type_names):
+    box = obj.get("bbox_2d") or obj.get("bbox") or [0, 0, 1000, 1000]
+    try:
+        x1, y1, x2, y2 = [min(1000.0, max(0.0, float(v))) for v in box[:4]]
+    except (TypeError, ValueError):
+        x1, y1, x2, y2 = 0, 0, 1000, 1000
+    if x2 < x1: x1, x2 = x2, x1
+    if y2 < y1: y1, y2 = y2, y1
+    raw_type = str(obj.get("type") or "").strip()
+    new_type = raw_type.upper().startswith("NEW:")
+    type_name = raw_type[4:].strip() if new_type else raw_type
+    # Match an existing type even if the model changed the capitals or dropped the bracket part.
+    if not new_type and type_name not in type_names:
+        low = {t.lower(): t for t in type_names}
+        short = {t.split(" (")[0].lower(): t for t in type_names}
+        type_name = low.get(type_name.lower()) or short.get(type_name.lower()) or type_name
+        new_type = type_name not in type_names and bool(type_name)
+    try:
+        conf = max(0.0, min(1.0, float(obj.get("confidence", 0.5))))
+    except (TypeError, ValueError):
+        conf = 0.5
+    s = lambda k: str(obj.get(k) or "").strip()
+    return {
+        "box": [round(x1 / 1000, 4), round(y1 / 1000, 4), round(x2 / 1000, 4), round(y2 / 1000, 4)],
+        "name": s("name"), "series": s("series"), "character": s("character"), "pokemon": s("pokemon"),
+        "type": type_name, "newType": new_type, "confidence": round(conf, 2),
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("batch", help="merch-sort-batch-....json exported from the app")
+    ap.add_argument("--env", help=".env file holding SOCLAAS_API_KEY (and optionally SOCLAAS_BASE_URL)")
+    ap.add_argument("--model", default=os.environ.get("SORT_MODEL", DEFAULT_MODEL))
+    ap.add_argument("--workers", type=int, default=3, help="photos sent at the same time (default 3)")
+    ap.add_argument("--out", help="where to write the results (default: next to the batch)")
+    args = ap.parse_args()
+
+    # Windows consoles can't always show 吧唧 / 立牌; never let printing crash a long run.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if args.env:
+        load_env(args.env)
+    key = os.environ.get("SOCLAAS_API_KEY")
+    if not key:
+        sys.exit("Set SOCLAAS_API_KEY, or pass --env path/to/.env")
+    base = os.environ.get("SOCLAAS_BASE_URL", DEFAULT_BASE)
+
+    batch = json.load(open(args.batch, encoding="utf-8"))
+    if batch.get("app") != "merch-inventory-sort-batch":
+        sys.exit("That file is not a Merch Inventory sort batch.")
+    types = batch.get("types", [])
+    type_names = [t["name"] for t in types]
+    listed = lambda xs: ", ".join(f'"{x}"' for x in xs[:150]) or "(none yet)"
+    prompt = PROMPT.format(types=listed(type_names), series=listed(batch.get("series", [])), characters=listed(batch.get("characters", [])))
+    items = batch.get("items", [])
+    print(f"Sorting {len(items)} photo(s) with {args.model} ...")
+
+    def one(it):
+        for attempt in range(3):
+            try:
+                t0 = time.time()
+                objs = [clean(o, type_names) for o in parse(ask(base, key, args.model, prompt, it["photo"])) if isinstance(o, dict)]
+                return {"id": it["id"], "objects": objs, "seconds": round(time.time() - t0, 1)}
+            except urllib.error.HTTPError as e:
+                err = f"HTTP {e.code}"
+                if e.code in (401, 403):
+                    return {"id": it["id"], "objects": [], "error": err + " (check the key, or whether you need the NUS network/VPN)"}
+            except Exception as e:  # noqa: BLE001 - keep going with the other photos
+                err = f"{type(e).__name__}: {e}"
+            time.sleep(2 * (attempt + 1))
+        return {"id": it["id"], "objects": [], "error": err}
+
+    results = []
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        for n, r in enumerate(pool.map(one, items), 1):
+            results.append(r)
+            what = r.get("error") or ", ".join(f'{o["type"] or "?"}: {o["character"] or o["name"] or "?"}' for o in r["objects"]) or "nothing found"
+            print(f"  [{n}/{len(items)}] {len(r['objects'])} item(s) - {what}")
+
+    out = args.out or re.sub(r"merch-sort-batch", "merch-sort-results", args.batch)
+    if out == args.batch:
+        out = os.path.splitext(args.batch)[0] + "-results.json"
+    json.dump({"app": "merch-inventory-sort-results", "version": 1, "model": args.model,
+               "sortedAt": time.strftime("%Y-%m-%dT%H:%M:%S"), "results": results},
+              open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    found = sum(len(r["objects"]) for r in results)
+    failed = sum(1 for r in results if r.get("error"))
+    print(f"Done: {found} item(s) found in {len(results)} photo(s){f', {failed} failed' if failed else ''}.")
+    print(f"Import this file in the app: {out}")
+
+
+if __name__ == "__main__":
+    main()

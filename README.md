@@ -16,6 +16,18 @@ Everything you record stays in your own browser on your own device. Nothing is u
 - **Spent page**: one total in the currency of your choice, converted at the exchange rate on the day you bought each item (or the average over the range). Rates come from [Frankfurter](https://frankfurter.dev).
 - **Your own look**: dots, plain paper, or your own pictures as the background pattern or the mascot. "Keep main object" cuts the main thing out of a picture, on your device, using the [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) model through [Transformers.js](https://huggingface.co/docs/transformers.js).
 
+## Sorting with AI (mass sorting)
+
+Lay a batch of goods out, take one photo, and let a vision model find and label each item:
+
+1. **Items → Sort with AI → Export** saves the unsorted photos as `merch-sort-batch-….json`.
+2. On a laptop, in this folder: `python tools/sort_with_soclaas.py merch-sort-batch-….json`
+   It sends each photo to an OpenAI-style vision API (by default the NUS SoC gateway with `qwen3-vl:32b`; set `SOCLAAS_API_KEY`, or pass `--env path/to/.env`) and writes `merch-sort-results-….json`. No packages needed beyond Python 3.9+.
+3. **Sort with AI → Import results.** Photos with several items are cut into one item each.
+4. **Review** shows every suggestion as an editable card. The model's sure ones are ticked; fix the rest, set one series for many at once, and confirm them together.
+
+The script runs on a laptop because the gateway can't be called from a web page.
+
 The camera needs https (or localhost). Smart select downloads its model the first time it's used, and is much faster in browsers with WebGPU.
 
 ## Run it locally

@@ -1,0 +1,173 @@
+/**
+ * Mass sorting, file-based for now: the app exports unsorted photos as a batch file,
+ * tools/sort_with_soclaas.py (or Claude in a chat) turns it into a results file,
+ * and importing that file puts suggestions on the items for the review grid.
+ * Photos showing several items are cut into one new item per thing found.
+ */
+import { getState, newItem, photoUrl, put, remove, savePhoto } from './store';
+import type { Item, Suggestion } from './types';
+
+export const isUnsorted = (i: Item) => !i.name && !i.series && !i.typeId;
+export const needsSorting = (i: Item) => isUnsorted(i) && !!i.photoId && !i.suggestion;
+export const hasSuggestion = (i: Item) => !!i.suggestion;
+
+const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))].sort();
+
+const toDataUrl = (b: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result as string);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(b);
+  });
+
+export async function exportSortBatch(): Promise<{ blob: Blob; count: number }> {
+  const s = getState();
+  const todo = s.items.filter(needsSorting);
+  const items = [];
+  for (const i of todo) {
+    const url = await photoUrl(i.photoId!);
+    if (!url) continue;
+    items.push({ id: i.id, photo: await toDataUrl(await (await fetch(url)).blob()) });
+  }
+  const sorted = s.items.filter((i) => !isUnsorted(i));
+  const batch = {
+    app: 'merch-inventory-sort-batch',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    // Names I already use, so the model reuses them instead of inventing spellings.
+    types: s.types.map((t) => ({ name: t.name, group: t.group })),
+    series: uniq(sorted.map((i) => i.series)),
+    characters: uniq(sorted.map((i) => i.character)),
+    items,
+  };
+  return { blob: new Blob([JSON.stringify(batch)], { type: 'application/json' }), count: items.length };
+}
+
+interface ResultObject {
+  box: [number, number, number, number];
+  name: string;
+  series: string;
+  character: string;
+  pokemon: string;
+  type: string;
+  newType: boolean;
+  confidence: number;
+}
+interface ResultsFile {
+  app: string;
+  model?: string;
+  results: { id: string; objects: ResultObject[]; error?: string }[];
+}
+
+async function crop(photoId: string, box: ResultObject['box']): Promise<Blob | null> {
+  const url = await photoUrl(photoId);
+  if (!url) return null;
+  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  // A little padding, because the model's boxes tend to hug the item too tightly.
+  const pad = 0.03;
+  const x0 = Math.max(0, box[0] - pad) * bmp.width;
+  const y0 = Math.max(0, box[1] - pad) * bmp.height;
+  const x1 = Math.min(1, box[2] + pad) * bmp.width;
+  const y1 = Math.min(1, box[3] + pad) * bmp.height;
+  const w = Math.round(x1 - x0);
+  const h = Math.round(y1 - y0);
+  if (w < 8 || h < 8) return null;
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  c.getContext('2d')!.drawImage(bmp, x0, y0, w, h, 0, 0, w, h);
+  bmp.close();
+  return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
+}
+
+function suggestion(o: ResultObject, model: string): Suggestion {
+  const conf = typeof o.confidence === 'number' ? o.confidence : 0.5;
+  // Knowing only the type isn't "sure": without a series or character the item still needs a look.
+  const known = !!(o.series?.trim() || o.character?.trim());
+  return {
+    name: o.name ?? '', series: o.series ?? '', character: o.character ?? '', pokemon: o.pokemon ?? '',
+    typeName: o.type ?? '', newType: !!o.newType, confidence: known ? conf : Math.min(conf, 0.4),
+    model, at: Date.now(),
+  };
+}
+
+export interface ImportSummary {
+  photos: number;
+  found: number;
+  split: number;
+  nothing: number;
+  failed: number;
+  missing: number;
+}
+
+export async function importSortResults(file: File): Promise<ImportSummary> {
+  const data = JSON.parse(await file.text()) as ResultsFile;
+  if (data.app !== 'merch-inventory-sort-results') throw new Error('This is not a Merch Inventory sort results file.');
+  const model = data.model ?? 'unknown model';
+  const sum: ImportSummary = { photos: 0, found: 0, split: 0, nothing: 0, failed: 0, missing: 0 };
+  for (const r of data.results ?? []) {
+    const item = getState().items.find((i) => i.id === r.id);
+    if (!item) {
+      sum.missing++;
+      continue;
+    }
+    sum.photos++;
+    if (r.error) {
+      sum.failed++;
+      continue;
+    }
+    const objs = (r.objects ?? []).filter((o) => o && Array.isArray(o.box));
+    if (!objs.length) {
+      sum.nothing++;
+      continue;
+    }
+    sum.found += objs.length;
+    if (objs.length === 1 || !item.photoId) {
+      await put('items', { ...item, suggestion: suggestion(objs[0], model) });
+      continue;
+    }
+    // Several items in one photo: one new item per thing found, each with its own cut-out photo.
+    let made = 0;
+    for (const o of objs) {
+      const blob = await crop(item.photoId, o.box);
+      if (!blob) continue;
+      const photoId = await savePhoto(blob);
+      await put('items', newItem({ photoId, containerId: item.containerId, notes: item.notes, suggestion: suggestion(o, model) }));
+      made++;
+    }
+    if (made) {
+      sum.split++;
+      await remove('items', item.id); // the group photo is replaced by the cut-outs
+    }
+  }
+  return sum;
+}
+
+/** Applies confirmed suggestions. New types the model proposed are created once and reused. */
+export async function confirmSuggestions(edited: { id: string; s: Suggestion }[]) {
+  for (const { id, s } of edited) {
+    const item = getState().items.find((i) => i.id === id);
+    if (!item) continue;
+    let typeId: string | null = null;
+    const name = s.typeName.trim();
+    if (name) {
+      const existing = getState().types.find((t) => t.name.toLowerCase() === name.toLowerCase());
+      typeId = existing
+        ? existing.id
+        : (await put('types', { id: crypto.randomUUID(), name, group: 'Other', custom: true, updatedAt: 0 })).id;
+    }
+    await put('items', {
+      ...item,
+      name: s.name.trim(),
+      series: s.series.trim(),
+      character: s.character.trim(),
+      pokemon: s.pokemon.trim() || item.pokemon,
+      typeId: typeId ?? item.typeId,
+      suggestion: null,
+    });
+  }
+}
+
+export async function discardSuggestion(id: string) {
+  const item = getState().items.find((i) => i.id === id);
+  if (item) await put('items', { ...item, suggestion: null });
+}

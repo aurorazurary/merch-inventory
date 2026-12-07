@@ -7,6 +7,7 @@ import { ItemsView } from './ItemsView';
 import { useApplyLook } from './look';
 import { MoneyView } from './MoneyView';
 import { SettingsView } from './SettingsView';
+import { ReviewSheet, SortSheet } from './SortSheets';
 import { getState, load, newItem, useStore } from './store';
 import type { Item } from './types';
 
@@ -24,6 +25,7 @@ export function App() {
   const [camera, setCamera] = useState<{ containerId: string | null } | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
   const [bundle, setBundle] = useState<{ id: string | null; itemIds?: string[] } | null>(null);
+  const [sorting, setSorting] = useState<'sort' | 'review' | null>(null);
 
   useEffect(() => {
     load();
@@ -48,7 +50,7 @@ export function App() {
     <div className="app">
       <div className="gingham" aria-hidden />
       <main>
-        {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem())} />}
+        {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem())} onSort={() => setSorting('sort')} onReview={() => setSorting('review')} />}
         {tab === 'boxes' && <ContainersView onEdit={setEditing} onCapture={(containerId) => setCamera({ containerId })} />}
         {tab === 'money' && <MoneyView />}
         {tab === 'settings' && <SettingsView />}
@@ -66,6 +68,8 @@ export function App() {
       </nav>
 
       {editing && <ItemForm key={editing.id} item={editing} onClose={() => setEditing(null)} onEditBundle={(id) => { setEditing(null); setBundle({ id }); }} />}
+      {sorting === 'sort' && <SortSheet onClose={() => setSorting(null)} onReview={() => setSorting('review')} />}
+      {sorting === 'review' && <ReviewSheet onClose={() => setSorting(null)} />}
       {bundle && <BundleSheet bundleId={bundle.id} itemIds={bundle.itemIds} onClose={() => setBundle(null)} />}
     </div>
   );

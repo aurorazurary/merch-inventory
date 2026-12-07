@@ -17,7 +17,23 @@ interface Synced {
   deletedAt?: number;
 }
 
+/** What the sorting model thinks an item is, waiting for me to confirm or fix it in the review grid. */
+export interface Suggestion {
+  name: string;
+  series: string;
+  character: string;
+  pokemon: string;
+  /** Name of an existing type, or of a type the model proposes when newType is true. */
+  typeName: string;
+  newType: boolean;
+  /** 0 to 1. */
+  confidence: number;
+  model: string;
+  at: number;
+}
+
 export interface Item extends Synced {
+  suggestion?: Suggestion | null;
   name: string;
   series: string;
   character: string;

@@ -234,3 +234,23 @@ button.list-row { font-weight: 800; }
 @media (min-width: 640px) {
   .breakdowns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; align-items: start; }
 }
+
+/* sort with AI + review grid */
+.sheet.wide { width: min(980px, 100%); }
+.steps { margin: 0 0 12px; padding-left: 22px; display: flex; flex-direction: column; gap: 16px; }
+.steps li::marker { font: 700 20px var(--hfont); }
+.cmd { margin: 8px 0 4px; padding: 10px 12px; background: var(--surface); border: var(--bw) solid var(--line); border-radius: 12px; overflow-x: auto; font-size: 12.5px; white-space: pre; }
+.btn.disabled { opacity: 0.45; pointer-events: none; }
+.bulk { margin-bottom: 14px; }
+.bulk input { flex: 1 1 200px; width: auto; }
+.review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.card.review { overflow: hidden; display: flex; flex-direction: column; }
+.card.review.picked { border-color: var(--teal-700); box-shadow: 3px 3px 0 var(--teal-700); }
+.review-photo { position: relative; padding: 0; border: 0; border-bottom: var(--bw) solid var(--line); background: none; display: block; width: 100%; }
+.review-photo .photo { aspect-ratio: 1; }
+.tickbox { position: absolute; top: 8px; left: 8px; width: 28px; height: 28px; border-radius: 9px; border: var(--bw) solid var(--line); background: var(--surface); display: grid; place-items: center; font-weight: 800; color: var(--teal-800); }
+.picked .tickbox { background: var(--aqua-400); color: var(--teal-950); }
+.tag.conf { position: absolute; bottom: 8px; right: 8px; background: var(--mint-50); }
+.review-fields { padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+.review-fields input, .review-fields select { min-height: 36px; padding: 5px 10px; font-size: 14px; border-radius: 10px; }
+.review-fields .btn { align-self: flex-end; }

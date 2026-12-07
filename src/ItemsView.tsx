@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { containerPath, fmt, itemCost } from './money';
+import { isUnsorted, needsSorting } from './sorting';
 import { put, remove, useStore } from './store';
 import type { Item } from './types';
 import { ContainerSelect, Help, Mascot, Photo, Sheet, typeColor } from './ui';
@@ -9,12 +10,13 @@ export function ItemCard({ item, selected, onClick }: { item: Item; selected?: b
   const cost = itemCost(item, s);
   const type = s.types.find((t) => t.id === item.typeId);
   const unsorted = !item.name && !item.series && !item.typeId;
+  const sug = item.suggestion;
   return (
     <button className={`card item ${selected ? 'selected' : ''}`} onClick={onClick}>
       <Photo id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
       <div className="item-body">
-        <div className="item-name">{item.name || item.character || (unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
-        <div className="muted clip">{[item.series, item.name ? item.character : ''].filter(Boolean).join(' · ') || (unsorted ? 'Tap to fill in' : '')}</div>
+        <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || 'To review' : unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
+        <div className="muted clip">{[item.series, item.name ? item.character : ''].filter(Boolean).join(' · ') || (sug ? 'Waiting for review' : unsorted ? 'Tap to fill in' : '')}</div>
         <div className="item-meta">
           {type && <span className="tag" style={{ background: typeColor(type.id) }}>{type.name}</span>}
           {cost && (
@@ -30,7 +32,7 @@ export function ItemCard({ item, selected, onClick }: { item: Item; selected?: b
   );
 }
 
-export function ItemsView({ onEdit, onBundle, onAddBlank }: { onEdit: (i: Item) => void; onBundle: (ids: string[]) => void; onAddBlank: () => void }) {
+export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { onEdit: (i: Item) => void; onBundle: (ids: string[]) => void; onAddBlank: () => void; onSort: () => void; onReview: () => void }) {
   const s = useStore();
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
@@ -39,8 +41,9 @@ export function ItemsView({ onEdit, onBundle, onAddBlank }: { onEdit: (i: Item) 
   const [moving, setMoving] = useState(false);
   const [dest, setDest] = useState<string | null>(null);
 
-  const isUnsorted = (i: Item) => !i.name && !i.series && !i.typeId;
   const unsortedCount = s.items.filter(isUnsorted).length;
+  const sortable = s.items.filter(needsSorting).length;
+  const reviewCount = s.items.filter((i) => i.suggestion).length;
   const seriesList = useMemo(() => [...new Set(s.items.map((i) => i.series).filter(Boolean))].sort(), [s.items]);
 
   const shown = useMemo(() => {
@@ -68,6 +71,16 @@ export function ItemsView({ onEdit, onBundle, onAddBlank }: { onEdit: (i: Item) 
         <h1>My merch</h1>
         <span className="count">{s.items.length}</span>
         <span className="grow" />
+        {reviewCount > 0 && (
+          <button className="btn small primary" onClick={onReview}>
+            Review {reviewCount}
+          </button>
+        )}
+        {sortable > 0 && (
+          <button className="btn small" onClick={onSort}>
+            Sort with AI
+          </button>
+        )}
         {s.items.length > 0 && (
           <button className="btn small" onClick={() => setSel(sel ? null : new Set())}>
             {sel ? 'Cancel' : 'Select'}

@@ -69,10 +69,10 @@ export function Photo({ id, className = '', tint }: { id: string | null; classNa
   );
 }
 
-export function Sheet(p: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Sheet(p: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   return (
     <div className="sheet-back" onClick={p.onClose}>
-      <div className="sheet" role="dialog" aria-label={p.title} onClick={(e) => e.stopPropagation()}>
+      <div className={`sheet ${p.wide ? 'wide' : ''}`} role="dialog" aria-label={p.title} onClick={(e) => e.stopPropagation()}>
         <header className="sheet-head">
           <h2>{p.title}</h2>
           <button className="btn ghost" onClick={p.onClose}>
