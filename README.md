@@ -10,6 +10,7 @@ Everything you record stays in your own browser on your own device. Nothing is u
 
 - **Items** with a photo, series, character, type of goods and notes. Search and filter by type or series.
 - **In-app camera** that takes many shots in a row. Photos are kept inside the app, not in your phone's photo album, and each shot becomes an unsorted item to fill in later.
+- **Quick filling-in**: what it is, which series and which character are one-tap chips (your recent ones first); price, where it goes and the rest fold away until you need them. **Save & next** walks through a whole batch of new photos.
 - **Boxes and places** inside each other (Home › Shelf › Box 3). Moving a box moves everything in it.
 - **Prices in any currency**, marked as estimates when you don't remember, with an exact date or a "not sure" date range.
 - **Bundles**: things bought together share one total, and each item shows a suggested average (weights let one item count for more).
