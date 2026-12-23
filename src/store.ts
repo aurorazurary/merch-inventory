@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: Settings = {
   totalCurrency: 'SGD',
   helpSeen: {},
   look: { pattern: 'dots', stickers: [], size: 56, strength: 0.45, mascotId: null },
+  gridSize: 150,
 };
 
 const PRESET_TYPES: [string, string][] = [

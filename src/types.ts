@@ -101,6 +101,8 @@ export interface Settings {
   totalCurrency: string;
   helpSeen: Record<string, boolean>;
   look: Look;
+  /** Smallest card width in the Items grid (px); pinch to change. */
+  gridSize: number;
 }
 
 export interface State {

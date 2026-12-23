@@ -1,12 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { containerPath, fmt, itemCost } from './money';
 import { isUnsorted, needsSorting } from './sorting';
-import { put, remove, useStore } from './store';
+import { put, remove, saveSettings, useStore } from './store';
 import type { Item } from './types';
 import { ContainerSelect, Help, Mascot, Photo, Sheet, typeColor } from './ui';
 
 /** Hold-to-select: fires after a short press, and swallows the click that follows it. */
-function useLongPress(onLong?: () => void) {
+function useLongPress(onLong?: (x: number, y: number) => void) {
   const timer = useRef<number | undefined>(undefined);
   const start = useRef<[number, number] | null>(null);
   const fired = useRef(false);
@@ -19,10 +19,11 @@ function useLongPress(onLong?: () => void) {
     onPointerDown: (e: React.PointerEvent) => {
       fired.current = false;
       start.current = [e.clientX, e.clientY];
+      const [x, y] = [e.clientX, e.clientY];
       timer.current = window.setTimeout(() => {
         fired.current = true;
         navigator.vibrate?.(15);
-        onLong();
+        onLong(x, y);
       }, 450);
     },
     onPointerMove: (e: React.PointerEvent) => {
@@ -42,7 +43,7 @@ function useLongPress(onLong?: () => void) {
   };
 }
 
-export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item; selected?: boolean; onClick: () => void; onLongPress?: () => void }) {
+export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item; selected?: boolean; onClick: () => void; onLongPress?: (x: number, y: number) => void }) {
   const s = useStore();
   const press = useLongPress(onLongPress);
   const cost = itemCost(item, s);
@@ -50,7 +51,7 @@ export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item;
   const unsorted = !item.name && !item.series && !item.typeId;
   const sug = item.suggestion;
   return (
-    <button className={`card item ${selected ? 'selected' : ''}`} onClick={onClick} {...press}>
+    <button className={`card item ${selected ? 'selected' : ''}`} data-item={item.id} onClick={onClick} {...press}>
       <Photo id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
       <div className="item-body">
         <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || 'To review' : unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
@@ -107,6 +108,130 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       return n;
     });
 
+  // ---- hold, then slide: selects every card between where you started and where your finger is ----
+  const ids = useRef<string[]>([]);
+  ids.current = shown.map((i) => i.id);
+  const drag = useRef<{ add: boolean; start: number; base: Set<string>; x: number; y: number } | null>(null);
+  const beginDrag = (id: string, x: number, y: number, current: Set<string> | null) => {
+    const base = new Set(current ?? []);
+    const add = !base.has(id);
+    drag.current = { add, start: ids.current.indexOf(id), base, x, y };
+    if (add) base.add(id);
+    else base.delete(id);
+    setSel(new Set(base));
+  };
+  useEffect(() => {
+    let raf = 0;
+    const apply = () => {
+      const d = drag.current;
+      if (!d) return;
+      const el = (document.elementFromPoint(d.x, d.y) as HTMLElement | null)?.closest<HTMLElement>('[data-item]');
+      const at = el ? ids.current.indexOf(el.dataset.item!) : -1;
+      if (at < 0 || d.start < 0) return;
+      const n = new Set(d.base);
+      for (let i = Math.min(at, d.start); i <= Math.max(at, d.start); i++) d.add ? n.add(ids.current[i]) : n.delete(ids.current[i]);
+      setSel(n);
+    };
+    // Near the top or bottom edge the page scrolls by itself, so a long list can be swept in one go.
+    const tick = () => {
+      const d = drag.current;
+      if (!d) return;
+      const edge = 90;
+      const v = d.y < edge ? -(edge - d.y) / 4 : d.y > innerHeight - edge - 90 ? (d.y - (innerHeight - edge - 90)) / 4 : 0;
+      if (v) {
+        scrollBy(0, v);
+        apply();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    const move = (x: number, y: number) => {
+      const d = drag.current;
+      if (!d) return;
+      d.x = x;
+      d.y = y;
+      apply();
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    const onTouch = (e: TouchEvent) => {
+      if (!drag.current) return;
+      e.preventDefault(); // no scrolling while sweeping
+      move(e.touches[0].clientX, e.touches[0].clientY);
+    };
+    const onPointer = (e: PointerEvent) => e.pointerType === 'mouse' && move(e.clientX, e.clientY);
+    const end = () => {
+      drag.current = null;
+      cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    addEventListener('touchmove', onTouch, { passive: false });
+    addEventListener('pointermove', onPointer);
+    addEventListener('touchend', end);
+    addEventListener('touchcancel', end);
+    addEventListener('pointerup', end);
+    return () => {
+      removeEventListener('touchmove', onTouch);
+      removeEventListener('pointermove', onPointer);
+      removeEventListener('touchend', end);
+      removeEventListener('touchcancel', end);
+      removeEventListener('pointerup', end);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  // ---- pinch (or Ctrl + scroll on a laptop) makes the cards bigger or smaller ----
+  const grid = useRef<HTMLDivElement>(null);
+  const saved = s.settings.gridSize ?? 150;
+  const [size, setSize] = useState(saved);
+  useEffect(() => setSize(saved), [saved]);
+  const clamp = (v: number) => Math.round(Math.min(280, Math.max(72, v)));
+  useEffect(() => {
+    const g = grid.current;
+    if (!g) return;
+    let pinch: { d: number; size: number } | null = null;
+    let latest = size;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length === 2) pinch = { d: dist(e.touches), size: latest };
+    };
+    const moveT = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      latest = clamp(pinch.size * (dist(e.touches) / pinch.d));
+      setSize(latest);
+    };
+    const endT = (e: TouchEvent) => {
+      if (pinch && e.touches.length < 2) {
+        pinch = null;
+        saveSettings({ gridSize: latest });
+      }
+    };
+    const stopGesture = (e: Event) => e.preventDefault(); // iOS: keep the page itself from zooming
+    let saveT: number | undefined;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      latest = clamp(latest * Math.exp(-e.deltaY / 300));
+      setSize(latest);
+      clearTimeout(saveT);
+      saveT = window.setTimeout(() => saveSettings({ gridSize: latest }), 400);
+    };
+    g.addEventListener('touchstart', start, { passive: true });
+    g.addEventListener('touchmove', moveT, { passive: false });
+    g.addEventListener('touchend', endT);
+    g.addEventListener('gesturestart', stopGesture);
+    g.addEventListener('gesturechange', stopGesture);
+    g.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      g.removeEventListener('touchstart', start);
+      g.removeEventListener('touchmove', moveT);
+      g.removeEventListener('touchend', endT);
+      g.removeEventListener('gesturestart', stopGesture);
+      g.removeEventListener('gesturechange', stopGesture);
+      g.removeEventListener('wheel', wheel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown.length > 0]);
+
   return (
     <div className="view">
       <header className="view-head">
@@ -128,7 +253,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
 
       <Help id="items">
         Tap the camera button to photograph your goods one after another. Photos stay inside this app, not in your phone's album. Each shot becomes an
-        unsorted item you can fill in later. Hold an item to select several.
+        unsorted item you can fill in later. Hold an item and slide to select several; pinch to resize.
       </Help>
 
       {s.items.length > 0 && (
@@ -166,9 +291,9 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       ) : shown.length === 0 ? (
         <p className="muted pad">No items match.</p>
       ) : (
-        <div className="item-grid">
+        <div ref={grid} className={`item-grid ${size < 96 ? 'tiny' : size < 124 ? 'small' : ''}`} style={{ '--card': `${size}px` } as React.CSSProperties}>
           {shown.map((i) => (
-            <ItemCard key={i.id} item={i} selected={sel?.has(i.id)} onClick={() => (sel ? toggle(i.id) : onEdit(i))} onLongPress={() => (sel ? toggle(i.id) : setSel(new Set([i.id])))} />
+            <ItemCard key={i.id} item={i} selected={sel?.has(i.id)} onClick={() => (sel ? toggle(i.id) : onEdit(i))} onLongPress={(x, y) => beginDrag(i.id, x, y, sel)} />
           ))}
         </div>
       )}
@@ -180,6 +305,9 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
               Cancel
             </button>
             <span>{sel.size} selected</span>
+            <button className="btn small" onClick={() => setSel(sel.size === shown.length ? new Set() : new Set(shown.map((i) => i.id)))}>
+              {sel.size === shown.length ? 'None' : 'All'}
+            </button>
           </div>
           <div className="actionbar-side">
           <button className="btn small" disabled={!sel.size} onClick={() => setMoving(true)}>
