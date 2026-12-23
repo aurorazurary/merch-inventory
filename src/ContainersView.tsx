@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { BoxPick, BoxTile } from './Boxes';
 import { ItemCard } from './ItemsView';
 import { descendants } from './money';
 import { deleteContainer, put, savePhoto, uid, useStore } from './store';
 import type { Container, Item } from './types';
-import { ContainerSelect, Field, Help, Photo, Sheet } from './ui';
+import { Field, Help, Photo, Sheet } from './ui';
 
 export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => void; onCapture: (containerId: string | null) => void }) {
   const s = useStore();
@@ -61,32 +62,19 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
         </div>
       )}
 
-      <div className="row wrap">
-        <button className="btn" onClick={() => setEdit({ id: uid(), name: '', parentId: here, photoId: null, notes: '', updatedAt: 0 })}>
-          + {cur ? 'Box inside here' : 'Place or box'}
+      <div className="box-grid">
+        {children.map((c) => (
+          <BoxTile key={c.id} c={c} count={countIn(c.id)} onClick={() => setAt(c.id)} />
+        ))}
+        <button type="button" className="box-tile add" onClick={() => setEdit({ id: uid(), name: '', parentId: here, photoId: null, notes: '', updatedAt: 0 })}>
+          <span className="box-plus" aria-hidden>+</span>
+          <span className="box-name">{cur ? 'Box inside' : 'Place or box'}</span>
         </button>
-        {cur && (
-          <button className="btn primary" onClick={() => onCapture(cur.id)}>
-            Photograph items into this
-          </button>
-        )}
       </div>
-
-      {children.length > 0 && (
-        <ul className="list">
-          {children.map((c) => (
-            <li key={c.id}>
-              <button className="list-row card" onClick={() => setAt(c.id)}>
-                <Photo id={c.photoId} className="thumb" />
-                <span className="grow">{c.name || 'Unnamed'}</span>
-                <span className="count">{countIn(c.id)}</span>
-                <span className="muted" aria-hidden>
-                  ›
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      {cur && (
+        <button className="btn primary top-gap" onClick={() => onCapture(cur.id)}>
+          Photograph items into this
+        </button>
       )}
 
       <h3>{cur ? `Directly in here (${items.length})` : `Not in any container (${items.length})`}</h3>
@@ -137,8 +125,8 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
       <Field label="Name">
         <input autoFocus value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="e.g. Hostel room, Blue box 3" />
       </Field>
-      <Field label="Inside" hint="Change this when you move the whole box. Everything in it follows.">
-        <ContainerSelect value={d.parentId} onChange={(v) => setD({ ...d, parentId: v })} exclude={descendants(d.id, s.containers)} rootLabel="Top level" />
+      <Field label="Inside">
+        <BoxPick value={d.parentId} onChange={(v) => setD({ ...d, parentId: v })} exclude={descendants(d.id, s.containers)} noneLabel="Top level" />
       </Field>
       <div className="form-photo">
         <Photo id={d.photoId} />

@@ -3,7 +3,8 @@ import { containerPath, fmt, itemCost } from './money';
 import { isUnsorted, needsSorting } from './sorting';
 import { put, remove, saveSettings, useStore } from './store';
 import type { Item } from './types';
-import { ContainerSelect, Help, Mascot, Photo, Sheet, typeColor } from './ui';
+import { BoxTile, Held, MoveSheet, dropInto, useBoxes, type Lid } from './Boxes';
+import { Help, Mascot, Photo, Tag, typeColor } from './ui';
 
 /** Hold-to-select: fires after a short press, and swallows the click that follows it. */
 function useLongPress(onLong?: (x: number, y: number) => void) {
@@ -57,9 +58,9 @@ export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item;
         <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || 'To review' : unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
         <div className="muted clip">{[item.series, item.name ? item.character : ''].filter(Boolean).join(' · ') || (sug ? 'Waiting for review' : unsorted ? 'Tap to fill in' : '')}</div>
         <div className="item-meta">
-          {type && <span className="tag" style={{ background: typeColor(type.id) }}>{type.name}</span>}
+          {type && <Tag small color={typeColor(type.id)}>{type.name}</Tag>}
           {cost && (
-            <span className={cost.estimated || cost.shared ? 'tag flag' : 'tag plain'}>
+            <span className={cost.estimated || cost.shared ? 'price flag' : 'price'}>
               {cost.estimated || cost.shared ? '~' : ''}
               {fmt(cost.amount, cost.currency)}
             </span>
@@ -81,11 +82,18 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   const [series, setSeries] = useState('');
   const [sel, setSel] = useState<Set<string> | null>(null);
   const [moving, setMoving] = useState(false);
-  const [dest, setDest] = useState<string | null>(null);
+  // hold still a little longer after selecting: the boxes come up and the items can be dragged into one
+  const [dock, setDock] = useState<{ over: string | null | undefined; lid: Lid; dropping: boolean } | null>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const gpos = useRef('');
+  const itemsRef = useRef(s.items);
+  itemsRef.current = s.items;
+  const { boxes, countIn, parent } = useBoxes();
 
   const unsortedCount = s.items.filter(isUnsorted).length;
   const sortable = s.items.filter(needsSorting).length;
   const reviewCount = s.items.filter((i) => i.suggestion).length;
+  const usedTypes = useMemo(() => s.types.filter((t) => s.items.some((i) => i.typeId === t.id)), [s.types, s.items]);
   const seriesList = useMemo(() => [...new Set(s.items.map((i) => i.series).filter(Boolean))].sort(), [s.items]);
 
   const shown = useMemo(() => {
@@ -111,20 +119,32 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   // ---- hold, then slide: selects every card between where you started and where your finger is ----
   const ids = useRef<string[]>([]);
   ids.current = shown.map((i) => i.id);
-  const drag = useRef<{ add: boolean; start: number; base: Set<string>; x: number; y: number } | null>(null);
+  type Drag = { add: boolean; start: number; base: Set<string>; x: number; y: number; sx: number; sy: number; moved: boolean; box: string[] | null; over: string | null | undefined; hold: number };
+  const drag = useRef<Drag | null>(null);
   const beginDrag = (id: string, x: number, y: number, current: Set<string> | null) => {
     const base = new Set(current ?? []);
     const add = !base.has(id);
-    drag.current = { add, start: ids.current.indexOf(id), base, x, y };
+    const d: Drag = { add, start: ids.current.indexOf(id), base: new Set(base), x, y, sx: x, sy: y, moved: false, box: null, over: undefined, hold: 0 };
+    drag.current = d;
     if (add) base.add(id);
     else base.delete(id);
     setSel(new Set(base));
+    d.hold = window.setTimeout(() => {
+      if (drag.current !== d || d.moved) return;
+      const picked = new Set(d.base);
+      picked.add(id);
+      setSel(picked);
+      d.box = [...picked];
+      navigator.vibrate?.([10, 40, 10]);
+      gpos.current = `translate(${d.x}px, ${d.y}px)`;
+      setDock({ over: undefined, lid: 'closed', dropping: false });
+    }, 550);
   };
   useEffect(() => {
     let raf = 0;
     const apply = () => {
       const d = drag.current;
-      if (!d) return;
+      if (!d || d.box) return;
       const el = (document.elementFromPoint(d.x, d.y) as HTMLElement | null)?.closest<HTMLElement>('[data-item]');
       const at = el ? ids.current.indexOf(el.dataset.item!) : -1;
       if (at < 0 || d.start < 0) return;
@@ -135,7 +155,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
     // Near the top or bottom edge the page scrolls by itself, so a long list can be swept in one go.
     const tick = () => {
       const d = drag.current;
-      if (!d) return;
+      if (!d || d.box) return;
       const edge = 90;
       const v = d.y < edge ? -(edge - d.y) / 4 : d.y > innerHeight - edge - 90 ? (d.y - (innerHeight - edge - 90)) / 4 : 0;
       if (v) {
@@ -149,6 +169,19 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       if (!d) return;
       d.x = x;
       d.y = y;
+      if (!d.moved && Math.hypot(x - d.sx, y - d.sy) > 12) d.moved = true;
+      if (d.box) {
+        gpos.current = `translate(${x}px, ${y}px)`;
+        if (ghost.current) ghost.current.style.transform = gpos.current;
+        const tile = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-box]');
+        const over = tile ? tile.dataset.box || null : undefined;
+        if (over !== d.over) {
+          d.over = over;
+          if (over !== undefined) navigator.vibrate?.(8);
+          setDock((k) => k && { ...k, over, lid: over ? 'peek' : 'closed' });
+        }
+        return;
+      }
       apply();
       if (!raf) raf = requestAnimationFrame(tick);
     };
@@ -158,10 +191,32 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       move(e.touches[0].clientX, e.touches[0].clientY);
     };
     const onPointer = (e: PointerEvent) => e.pointerType === 'mouse' && move(e.clientX, e.clientY);
-    const end = () => {
+    const end = async () => {
+      const d = drag.current;
+      if (!d) return;
       drag.current = null;
+      clearTimeout(d.hold);
       cancelAnimationFrame(raf);
       raf = 0;
+      if (!d.box) return;
+      if (d.over === undefined) return setDock(null);
+      // glide over the box, then drop in
+      const tile = document.querySelector<HTMLElement>(`.dock [data-box="${d.over ?? ''}"]`);
+      if (tile && ghost.current) {
+        const r = tile.getBoundingClientRect();
+        ghost.current.classList.add('glide');
+        gpos.current = `translate(${r.left + r.width / 2}px, ${r.top + 6}px)`;
+        ghost.current.style.transform = gpos.current;
+      }
+      const moving = itemsRef.current.filter((i) => d.box!.includes(i.id));
+      await dropInto(
+        moving,
+        d.over,
+        (lid) => setDock((k) => k && { ...k, lid }),
+        (dropping) => setDock((k) => k && { ...k, dropping }),
+      );
+      setDock(null);
+      setSel(null);
     };
     addEventListener('touchmove', onTouch, { passive: false });
     addEventListener('pointermove', onPointer);
@@ -253,21 +308,12 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
 
       <Help id="items">
         Tap the camera button to photograph your goods one after another. Photos stay inside this app, not in your phone's album. Each shot becomes an
-        unsorted item you can fill in later. Hold an item and slide to select several; pinch to resize.
+        unsorted item you can fill in later. Hold an item and slide to select several, or keep holding to drag it into a box. Pinch to resize.
       </Help>
 
       {s.items.length > 0 && (
         <div className="filters">
           <input type="search" placeholder="Search name, series, box…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type">
-            <option value="">All types</option>
-            {unsortedCount > 0 && <option value="__unsorted">Unsorted ({unsortedCount})</option>}
-            {s.types.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
           {seriesList.length > 0 && (
             <select value={series} onChange={(e) => setSeries(e.target.value)} aria-label="Series">
               <option value="">All series</option>
@@ -276,6 +322,21 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
               ))}
             </select>
           )}
+          <div className="chips labels">
+            <button type="button" className={`chip ${!type ? 'on' : ''}`} onClick={() => setType('')}>
+              All
+            </button>
+            {usedTypes.map((t) => (
+              <Tag key={t.id} color={typeColor(t.id)} on={type === t.id} onClick={() => setType(type === t.id ? '' : t.id)}>
+                {t.name}
+              </Tag>
+            ))}
+            {unsortedCount > 0 && (
+              <Tag on={type === '__unsorted'} onClick={() => setType(type === '__unsorted' ? '' : '__unsorted')}>
+                Unsorted
+              </Tag>
+            )}
+          </div>
         </div>
       )}
 
@@ -332,24 +393,30 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       )}
 
       {moving && sel && (
-        <Sheet
-          title={`Move ${sel.size} item(s)`}
+        <MoveSheet
+          items={s.items.filter((x) => sel.has(x.id))}
           onClose={() => setMoving(false)}
-          footer={
-            <button
-              className="btn primary grow"
-              onClick={async () => {
-                for (const i of s.items.filter((x) => sel.has(x.id))) await put('items', { ...i, containerId: dest });
-                setMoving(false);
-                setSel(null);
-              }}
-            >
-              Move here
-            </button>
-          }
-        >
-          <ContainerSelect value={dest} onChange={setDest} />
-        </Sheet>
+          onMoved={() => {
+            setMoving(false);
+            setSel(null);
+          }}
+        />
+      )}
+
+      {dock && sel && (
+        <>
+          <div className="dock">
+            <div className="box-grid">
+              {boxes.map((c) => (
+                <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} on={dock.over === c.id} lid={dock.over === c.id ? dock.lid : 'closed'} />
+              ))}
+              <BoxTile c={null} on={dock.over === null} />
+            </div>
+          </div>
+          <div className="drag-ghost" ref={ghost} style={{ transform: gpos.current }}>
+            <Held items={s.items.filter((x) => sel.has(x.id))} dropping={dock.dropping} />
+          </div>
+        </>
       )}
     </div>
   );

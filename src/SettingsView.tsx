@@ -128,7 +128,7 @@ function CloudSection() {
     return (
       <section>
         <h3>Cloud</h3>
-        <div className="card pad">
+        <div>
           <div className="row wrap">
             <span className="grow clip">{c.session.user.email}</span>
             <span className="muted">{c.syncing ? 'Syncing…' : c.lastSync ? `Synced ${new Date(c.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
@@ -149,7 +149,7 @@ function CloudSection() {
   return (
     <section>
       <h3>Cloud</h3>
-      <form className="card pad" onSubmit={(e) => { e.preventDefault(); run(() => signIn(email.trim(), pw))(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); run(() => signIn(email.trim(), pw))(); }}>
         <Field label="Email">
           <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
@@ -190,7 +190,7 @@ export function SettingsView() {
         <h1>Settings</h1>
       </header>
 
-      <section className="card pad">
+      <section>
         <Field label="Show totals in">
           <CurrencySelect value={s.settings.totalCurrency} onChange={(c) => saveSettings({ totalCurrency: c })} />
         </Field>

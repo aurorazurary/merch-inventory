@@ -4,7 +4,8 @@ import { fmt, fmtDate, itemCost } from './money';
 import { isUnsorted } from './sorting';
 import { getState, put, remove, uid, useStore } from './store';
 import { SOURCES, type DateRange, type Item } from './types';
-import { ContainerSelect, CurrencySelect, Photo, Sheet, typeColor } from './ui';
+import { BoxPick } from './Boxes';
+import { CurrencySelect, Photo, Sheet, Tag, typeColor } from './ui';
 
 /** Most-used first, then most recent, without blanks or repeats. */
 function ranked(values: string[], limit: number): string[] {
@@ -197,19 +198,17 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
       <div className="qa-label">What is it?</div>
       <div className="chips">
         {shownTypes.map((t) => (
-          <button
+          <Tag
             key={t.id}
-            type="button"
-            className={`chip ${d.typeId === t.id && !newType ? 'on' : ''}`}
-            style={{ background: typeColor(t.id) }}
-            aria-pressed={d.typeId === t.id && !newType}
+            color={typeColor(t.id)}
+            on={d.typeId === t.id && !newType}
             onClick={() => {
               setNewType(null);
               up({ typeId: d.typeId === t.id && !newType ? null : t.id });
             }}
           >
             {t.name}
-          </button>
+          </Tag>
         ))}
         {!allTypes && typesRanked.length > 6 && (
           <button type="button" className="chip ghost" onClick={() => setAllTypes(true)}>
@@ -244,7 +243,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
       )}
 
       <div className="qa-label">Goes in</div>
-      <ContainerSelect value={d.containerId} onChange={(v) => up({ containerId: v })} />
+      <BoxPick value={d.containerId} onChange={(v) => up({ containerId: v })} />
 
       <div className="qa-label optional">Optional</div>
 
