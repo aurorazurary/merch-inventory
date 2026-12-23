@@ -4,7 +4,7 @@ A web app for recording anime and game merchandise: what you own, where it is st
 
 **Try it:** https://aurorazurary.github.io/merch-inventory/
 
-Everything you record stays in your own browser on your own device. Nothing is uploaded, so there is no account to make, and data does not move between devices on its own yet (use Settings → Backup to move it).
+Everything you record is kept in your own browser. Sign in under **Settings → Cloud** to sync items, boxes and photos between your devices (Supabase; each account only sees its own data). Without signing in nothing is uploaded.
 
 ## What it does
 
@@ -29,6 +29,8 @@ Lay a batch of goods out, take one photo, and let a vision model find and label 
 
 The script runs on a laptop because the gateway can't be called from a web page.
 
+**Signed in to the cloud?** Skip the files: `python tools/sort_with_soclaas.py --cloud` reads the unsorted photos from the cloud and sends results back, and **Review** appears in the app after its next sync. It needs `tools/.env` with the app's Supabase URL, publishable key and your account's email and password (git ignores this file). `python tools/cloud.py pull --photos DIR` / `push results.json` do the two halves on their own, e.g. for sorting by hand or in a chat.
+
 The camera needs https (or localhost). Smart select downloads its model the first time it's used, and is much faster in browsers with WebGPU.
 
 ## Run it locally
@@ -42,7 +44,7 @@ Then open http://localhost:5183.
 
 ## Built with
 
-React, TypeScript, Vite and IndexedDB. Pushing to `main` builds the site and publishes it to GitHub Pages.
+React, TypeScript, Vite, IndexedDB and Supabase (schema in `supabase/schema.sql`). Pushing to `main` builds the site and publishes it to GitHub Pages.
 
 ## Licences
 

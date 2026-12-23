@@ -30,6 +30,11 @@ language sql security invoker set search_path = public as $$
     where records.updated_at < excluded.updated_at;
 $$;
 
+-- Newer projects don't open new tables to the API by themselves.
+grant select, insert, update, delete on public.records to authenticated;
+grant execute on function public.push_records(jsonb) to authenticated;
+revoke all on public.records from anon;
+
 -- Photos: a private bucket, one folder per person (photos/<user id>/<photo id>).
 insert into storage.buckets (id, name, public) values ('photos', 'photos', false) on conflict (id) do nothing;
 
