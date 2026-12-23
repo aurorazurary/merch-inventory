@@ -70,6 +70,9 @@ export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item;
   );
 }
 
+/** Sorting runs from a laptop (the script, or Claude in a chat), so phones don't offer it. */
+const onLaptop = typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+
 export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { onEdit: (i: Item) => void; onBundle: (ids: string[]) => void; onAddBlank: () => void; onSort: () => void; onReview: () => void }) {
   const s = useStore();
   const [q, setQ] = useState('');
@@ -115,7 +118,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
             Review {reviewCount}
           </button>
         )}
-        {sortable > 0 && (
+        {sortable > 0 && onLaptop && (
           <button className="btn small" onClick={onSort}>
             Sort with AI
           </button>
