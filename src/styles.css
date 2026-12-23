@@ -143,9 +143,11 @@ input[type="checkbox"] { width: 18px; min-height: 18px; height: 18px; accent-col
 .empty p:first-of-type { font: 700 26px var(--hfont); color: var(--heading); }
 .empty .btn { margin-top: 6px; }
 
+.actionbar-side { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.actionbar-side:last-child { margin-left: auto; }
 .actionbar {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom));
-  width: min(728px, calc(100% - 24px)); display: flex; align-items: center; gap: 8px;
+  width: min(728px, calc(100% - 24px)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   background: var(--butter); border: var(--bw) solid var(--line); border-radius: 16px; padding: 10px 12px; box-shadow: var(--shadow); z-index: 5; font-weight: 800;
 }
 

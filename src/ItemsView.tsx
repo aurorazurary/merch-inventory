@@ -172,11 +172,13 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
 
       {sel && (
         <div className="actionbar">
-          <button className="btn small" onClick={() => setSel(null)}>
-            Cancel
-          </button>
-          <span>{sel.size} selected</span>
-          <span className="grow" />
+          <div className="actionbar-side">
+            <button className="btn small" onClick={() => setSel(null)}>
+              Cancel
+            </button>
+            <span>{sel.size} selected</span>
+          </div>
+          <div className="actionbar-side">
           <button className="btn small" disabled={!sel.size} onClick={() => setMoving(true)}>
             Move
           </button>
@@ -194,6 +196,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
           >
             Delete
           </button>
+          </div>
         </div>
       )}
 
