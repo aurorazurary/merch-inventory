@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { confirmSuggestions, discardSuggestion, exportSortBatch, importSortResults, needsSorting, type ImportSummary } from './sorting';
 import { useStore } from './store';
+import { syncNow, useCloud } from './cloud';
 import type { Item, Suggestion } from './types';
 import { Help, Photo, Sheet, typeColor } from './ui';
 
@@ -18,6 +19,32 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
   const waiting = s.items.filter((i) => i.suggestion).length;
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const cloud = useCloud();
+
+  if (cloud.session)
+    return (
+      <Sheet title="Sort with AI" onClose={onClose}>
+        <ol className="steps">
+          <li>
+            <b>Sort</b> on your laptop, in the app's folder:
+            <pre className="cmd">python tools/sort_with_soclaas.py --cloud</pre>
+          </li>
+          <li>
+            <div className="row wrap">
+              <button className="btn" disabled={cloud.syncing} onClick={() => syncNow()}>
+                {cloud.syncing ? 'Syncing…' : 'Sync now'}
+              </button>
+              {waiting > 0 && (
+                <button className="btn primary" onClick={onReview}>
+                  Review {waiting}
+                </button>
+              )}
+            </div>
+          </li>
+        </ol>
+        {cloud.error && <p className="note">Sync failed: {cloud.error}</p>}
+      </Sheet>
+    );
 
   return (
     <Sheet title="Sort with AI" onClose={onClose}>

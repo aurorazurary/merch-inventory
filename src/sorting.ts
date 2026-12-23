@@ -8,7 +8,7 @@ import { getState, newItem, photoUrl, put, remove, savePhoto } from './store';
 import type { Item, Suggestion } from './types';
 
 export const isUnsorted = (i: Item) => !i.name && !i.series && !i.typeId;
-export const needsSorting = (i: Item) => isUnsorted(i) && !!i.photoId && !i.suggestion;
+export const needsSorting = (i: Item) => isUnsorted(i) && !!i.photoId && !i.suggestion && !i.sortResult;
 export const hasSuggestion = (i: Item) => !!i.suggestion;
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))].sort();
@@ -99,6 +99,50 @@ export interface ImportSummary {
   missing: number;
 }
 
+/** Turns one photo's sorter output into a suggestion, or into one cut-out item per thing found. */
+async function applyResult(item: Item, objects: ResultObject[] | undefined, model: string, sum: ImportSummary) {
+  const objs = (objects ?? []).filter((o) => o && Array.isArray(o.box));
+  if (!objs.length) {
+    sum.nothing++;
+    if (item.sortResult) await put('items', { ...item, sortResult: null });
+    return;
+  }
+  sum.found += objs.length;
+  if (objs.length === 1 || !item.photoId) {
+    await put('items', { ...item, sortResult: null, suggestion: suggestion(objs[0], model) });
+    return;
+  }
+  // Several items in one photo: one new item per thing found, each with its own cut-out photo.
+  let made = 0;
+  for (const o of objs) {
+    const blob = await crop(item.photoId, o.box);
+    if (!blob) continue;
+    const photoId = await savePhoto(blob);
+    await put('items', newItem({ photoId, containerId: item.containerId, notes: item.notes, suggestion: suggestion(o, model) }));
+    made++;
+  }
+  if (made) {
+    sum.split++;
+    await remove('items', item.id); // the group photo is replaced by the cut-outs
+  }
+}
+
+/** Results the laptop sorter wrote into the cloud arrive as item.sortResult; apply them like an imported file. */
+export async function applyCloudResults(): Promise<ImportSummary> {
+  const sum: ImportSummary = { photos: 0, found: 0, split: 0, nothing: 0, failed: 0, missing: 0 };
+  for (const item of getState().items.filter((i) => i.sortResult)) {
+    const r = item.sortResult!;
+    sum.photos++;
+    if (r.error) {
+      sum.failed++;
+      await put('items', { ...item, sortResult: null });
+      continue;
+    }
+    await applyResult(item, r.objects, r.model, sum);
+  }
+  return sum;
+}
+
 export async function importSortResults(file: File): Promise<ImportSummary> {
   const data = JSON.parse(await file.text()) as ResultsFile;
   if (data.app !== 'merch-inventory-sort-results') throw new Error('This is not a Merch Inventory sort results file.');
@@ -115,29 +159,7 @@ export async function importSortResults(file: File): Promise<ImportSummary> {
       sum.failed++;
       continue;
     }
-    const objs = (r.objects ?? []).filter((o) => o && Array.isArray(o.box));
-    if (!objs.length) {
-      sum.nothing++;
-      continue;
-    }
-    sum.found += objs.length;
-    if (objs.length === 1 || !item.photoId) {
-      await put('items', { ...item, suggestion: suggestion(objs[0], model) });
-      continue;
-    }
-    // Several items in one photo: one new item per thing found, each with its own cut-out photo.
-    let made = 0;
-    for (const o of objs) {
-      const blob = await crop(item.photoId, o.box);
-      if (!blob) continue;
-      const photoId = await savePhoto(blob);
-      await put('items', newItem({ photoId, containerId: item.containerId, notes: item.notes, suggestion: suggestion(o, model) }));
-      made++;
-    }
-    if (made) {
-      sum.split++;
-      await remove('items', item.id); // the group photo is replaced by the cut-outs
-    }
+    await applyResult(item, r.objects, model, sum);
   }
   return sum;
 }

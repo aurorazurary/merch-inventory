@@ -2,9 +2,15 @@ import { openDB } from 'idb';
 import { useSyncExternalStore } from 'react';
 import type { Bundle, Container, GoodsType, Item, Settings, State } from './types';
 
-type Table = 'items' | 'containers' | 'types' | 'bundles';
+export type Table = 'items' | 'containers' | 'types' | 'bundles';
 type Rec = { items: Item; containers: Container; types: GoodsType; bundles: Bundle };
-const TABLES: Table[] = ['items', 'containers', 'types', 'bundles'];
+export const TABLES: Table[] = ['items', 'containers', 'types', 'bundles'];
+
+/** Called after every local edit, so cloud sync can push it soon. */
+let onLocalChange: () => void = () => {};
+export function setOnLocalChange(fn: () => void) {
+  onLocalChange = fn;
+}
 
 const dbp = openDB('merch-inventory', 1, {
   upgrade(db) {
@@ -86,6 +92,7 @@ export async function put<T extends Table>(table: T, rec: Rec[T]): Promise<Rec[T
   const list = state[table] as Rec[T][];
   const exists = list.some((r) => r.id === saved.id);
   set({ [table]: exists ? list.map((r) => (r.id === saved.id ? saved : r)) : [...list, saved] } as Partial<State>);
+  onLocalChange();
   return saved;
 }
 
@@ -99,6 +106,28 @@ export async function remove<T extends Table>(table: T, id: string) {
   const photoId = (rec as { photoId?: string | null }).photoId;
   if (photoId) await deletePhoto(photoId);
   set({ [table]: list.filter((r) => r.id !== id) } as Partial<State>);
+  onLocalChange();
+}
+
+// ---------- raw access for cloud sync (no updatedAt bump) ----------
+export async function allRecords(table: Table): Promise<(Rec[Table] & { deletedAt?: number })[]> {
+  return (await dbp).getAll(table);
+}
+export async function getRecord(table: Table, id: string): Promise<{ updatedAt: number; photoId?: string | null } | undefined> {
+  return (await dbp).get(table, id);
+}
+export async function putRaw(table: Table, rec: { id: string; updatedAt: number }) {
+  await (await dbp).put(table, rec);
+}
+export async function hasPhoto(id: string) {
+  return !!(await (await dbp).getKey('photos', id));
+}
+export async function getPhotoBlob(id: string): Promise<Blob | null> {
+  return ((await (await dbp).get('photos', id)) as { blob: Blob } | undefined)?.blob ?? null;
+}
+export async function putPhotoBlob(id: string, blob: Blob) {
+  await (await dbp).put('photos', { id, blob });
+  urls.delete(id);
 }
 
 export async function saveSettings(patch: Partial<Settings>) {

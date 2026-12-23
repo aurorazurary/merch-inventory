@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { startCloud } from './cloud';
 import { BundleSheet } from './BundleSheet';
 import { Camera } from './Camera';
 import { ContainersView } from './ContainersView';
@@ -34,7 +35,7 @@ export function App() {
   const [sorting, setSorting] = useState<'sort' | 'review' | null>(null);
 
   useEffect(() => {
-    load();
+    load().then(startCloud);
   }, []);
   useApplyLook();
 

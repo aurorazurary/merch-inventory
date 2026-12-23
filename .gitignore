@@ -1,2 +1,5 @@
 node_modules
 dist
+tools/.env
+*.env
+merch-sort-*.json

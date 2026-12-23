@@ -1,3 +1,4 @@
+import { cloudEnabled, signIn, signOut, signUp, syncNow, useCloud } from './cloud';
 import { useState } from 'react';
 import { CutoutEditor } from './CutoutEditor';
 import { deletePhoto, exportBackup, getState, importBackup, put, remove, savePhotoRaw, saveSettings, uid, useStore } from './store';
@@ -106,6 +107,76 @@ function LookSection() {
   );
 }
 
+function CloudSection() {
+  const c = useCloud();
+  const [email, setEmail] = useState('');
+  const [pw, setPw] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = (fn: () => Promise<void>) => async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      await fn();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+
+  if (c.session)
+    return (
+      <section>
+        <h3>Cloud</h3>
+        <div className="card pad">
+          <div className="row wrap">
+            <span className="grow clip">{c.session.user.email}</span>
+            <span className="muted">{c.syncing ? 'Syncing…' : c.lastSync ? `Synced ${new Date(c.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
+          </div>
+          {c.error && <p className="note">Sync failed: {c.error}</p>}
+          <div className="row wrap top-gap">
+            <button className="btn" disabled={c.syncing} onClick={() => syncNow()}>
+              Sync now
+            </button>
+            <button className="btn ghost" onClick={run(signOut)}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+
+  return (
+    <section>
+      <h3>Cloud</h3>
+      <form className="card pad" onSubmit={(e) => { e.preventDefault(); run(() => signIn(email.trim(), pw))(); }}>
+        <Field label="Email">
+          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        <Field label="Password">
+          <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        </Field>
+        {msg && <p className="note">{msg}</p>}
+        <div className="row wrap top-gap">
+          <button className="btn primary" type="submit" disabled={busy || !email || !pw}>
+            Sign in
+          </button>
+          <button
+            className="btn"
+            type="button"
+            disabled={busy || !email || pw.length < 6}
+            onClick={run(async () => {
+              if ((await signUp(email.trim(), pw)) === 'confirm-email') setMsg('Confirm via the email, then sign in.');
+            })}
+          >
+            Create account
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 export function SettingsView() {
   const s = useStore();
   const [name, setName] = useState('');
@@ -124,6 +195,8 @@ export function SettingsView() {
           <CurrencySelect value={s.settings.totalCurrency} onChange={(c) => saveSettings({ totalCurrency: c })} />
         </Field>
       </section>
+
+      {cloudEnabled && <CloudSection />}
 
       <LookSection />
 
@@ -169,9 +242,6 @@ export function SettingsView() {
 
       <section>
         <h3>Backup</h3>
-        <p className="muted">
-          Everything is stored on this device for now. Cloud sync isn't connected yet, so export a backup to keep a copy or to move to another device.
-        </p>
         <div className="row wrap">
           <button
             className="btn"

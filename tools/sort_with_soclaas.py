@@ -4,6 +4,9 @@
 2. Run:   python tools/sort_with_soclaas.py merch-sort-batch-....json
 3. In the app: Sort with AI -> Import the merch-sort-results-....json this writes, then review.
 
+Signed in to the cloud in the app? Skip the files:  python tools/sort_with_soclaas.py --cloud
+(cloud details in tools/.env, see cloud.py). Results show up in the app after its next sync.
+
 It sends each photo to a vision model on an OpenAI-style API (by default the NUS SoC
 gateway, SoClaaS, model qwen3-vl:32b) and asks for every item in the photo: where it is,
 what it is, which series and character. Photos with several items are cut into separate
@@ -112,7 +115,8 @@ def clean(obj, type_names):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("batch", help="merch-sort-batch-....json exported from the app")
+    ap.add_argument("batch", nargs="?", help="merch-sort-batch-....json exported from the app")
+    ap.add_argument("--cloud", action="store_true", help="read unsorted photos from the app's cloud and send results back (needs tools/.env, see cloud.py)")
     ap.add_argument("--env", help=".env file holding SOCLAAS_API_KEY (and optionally SOCLAAS_BASE_URL)")
     ap.add_argument("--model", default=os.environ.get("SORT_MODEL", DEFAULT_MODEL))
     ap.add_argument("--workers", type=int, default=3, help="photos sent at the same time (default 3)")
@@ -129,9 +133,21 @@ def main():
         sys.exit("Set SOCLAAS_API_KEY, or pass --env path/to/.env")
     base = os.environ.get("SOCLAAS_BASE_URL", DEFAULT_BASE)
 
-    batch = json.load(open(args.batch, encoding="utf-8"))
-    if batch.get("app") != "merch-inventory-sort-batch":
-        sys.exit("That file is not a Merch Inventory sort batch.")
+    if args.cloud:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import cloud as cloudlib
+        cloud = cloudlib.Cloud()
+        print("Fetching unsorted photos from the cloud ...")
+        batch = cloudlib.make_batch(cloud)
+        if not batch["items"]:
+            print("Nothing to sort.")
+            return
+    elif args.batch:
+        batch = json.load(open(args.batch, encoding="utf-8"))
+        if batch.get("app") != "merch-inventory-sort-batch":
+            sys.exit("That file is not a Merch Inventory sort batch.")
+    else:
+        sys.exit("Give a batch file, or use --cloud")
     types = batch.get("types", [])
     type_names = [t["name"] for t in types]
     listed = lambda xs: ", ".join(f'"{x}"' for x in xs[:150]) or "(none yet)"
@@ -160,6 +176,13 @@ def main():
             results.append(r)
             what = r.get("error") or ", ".join(f'{o["type"] or "?"}: {o["character"] or o["name"] or "?"}' for o in r["objects"]) or "nothing found"
             print(f"  [{n}/{len(items)}] {len(r['objects'])} item(s) - {what}")
+
+    found = sum(len(r["objects"]) for r in results)
+    failed = sum(1 for r in results if r.get("error"))
+    if args.cloud:
+        n = cloudlib.push_results(cloud, results, args.model)
+        print(f"Done: {found} item(s) found in {len(results)} photo(s){f', {failed} failed' if failed else ''}. Sent {n} result(s) to the cloud.")
+        return
 
     out = args.out or re.sub(r"merch-sort-batch", "merch-sort-results", args.batch)
     if out == args.batch:
