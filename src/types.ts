@@ -35,7 +35,7 @@ export interface Suggestion {
 /** Raw sorter output written through the cloud; the app turns it into suggestions (and cut-outs) when it arrives. */
 export interface SortResult {
   model: string;
-  objects: { box: [number, number, number, number]; name: string; series: string; character: string; pokemon: string; type: string; newType: boolean; confidence: number }[];
+  objects: { box: [number, number, number, number]; name: string; series: string; character: string; pokemon: string; type: string; newType: boolean; confidence: number; turn?: number }[];
   error?: string;
   at: number;
 }

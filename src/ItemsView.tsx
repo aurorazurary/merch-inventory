@@ -313,7 +313,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
 
       {s.items.length > 0 && (
         <div className="filters">
-          <input type="search" placeholder="Search name, series, box…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
           {seriesList.length > 0 && (
             <select value={series} onChange={(e) => setSeries(e.target.value)} aria-label="Series">
               <option value="">All series</option>
@@ -408,7 +408,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
           <div className="dock">
             <div className="box-grid">
               {boxes.map((c) => (
-                <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} on={dock.over === c.id} lid={dock.over === c.id ? dock.lid : 'closed'} />
+                <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} on={dock.over === c.id} tip={dock.over === c.id && !dock.dropping} lid={dock.over === c.id ? dock.lid : 'closed'} />
               ))}
               <BoxTile c={null} on={dock.over === null} />
             </div>

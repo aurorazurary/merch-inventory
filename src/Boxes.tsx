@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { descendants } from './money';
+import { containerPath, descendants } from './money';
 import { put, useStore } from './store';
 import type { Container, Item } from './types';
 import { Photo, Sheet, typeColor } from './ui';
@@ -8,30 +8,28 @@ export type Lid = 'closed' | 'peek' | 'open';
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const calm = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** A little cardboard box. The two lid flaps lift a bit ("peek") or swing right open. */
-export function BoxArt({ id, count, lid = 'closed' }: { id: string | null; count?: number; lid?: Lid }) {
+/** The cube from the Boxes tab icon, drawn bigger like a doodle; its two front flaps fold flat, stand up ("peek") or splay open. */
+const FLAPS: Record<Lid, [number, number, number, number]> = { closed: [4, -1.75, -4, -1.75], peek: [-1, -4.5, 1, -4.5], open: [-5, -2.6, 5, -2.6] };
+export function BoxArt({ id, lid = 'closed' }: { id: string | null; lid?: Lid }) {
   if (id === null)
     return (
-      <svg className="boxart none" viewBox="0 0 100 90" aria-hidden>
-        <rect x="12" y="40" width="76" height="44" rx="8" fill="none" stroke="currentColor" strokeWidth="3.5" strokeDasharray="7 6" />
+      <svg className="boxart none" viewBox="-3 -3 30 26" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 12 12 8.5 20 12 12 15.5Z" strokeDasharray="1.6 1.8" />
       </svg>
     );
+  const col = typeColor(id);
+  const [vx, vy, wx, wy] = FLAPS[lid];
+  const left = `M4 8.5 L12 12 L${12 + vx} ${12 + vy} L${4 + vx} ${8.5 + vy} Z`;
+  const right = `M12 12 L20 8.5 L${20 + wx} ${8.5 + wy} L${12 + wx} ${12 + wy} Z`;
   return (
-    <svg className={`boxart ${lid}`} viewBox="0 0 100 90" aria-hidden stroke="currentColor" strokeWidth="3.5" strokeLinejoin="round">
-      <path className="box-inside" d="M14 40h72v10H14z" fill="#5d4037" stroke="none" />
-      <rect x="12" y="38" width="76" height="46" rx="6" fill={typeColor(id)} />
-      <rect x="31" y="56" width="38" height="18" rx="4" fill="#fffdf7" strokeWidth="2.5" />
-      {count !== undefined && (
-        <text x="50" y="70" textAnchor="middle" fontSize="14" fontWeight="800" fill="currentColor" stroke="none">
-          {count}
-        </text>
-      )}
-      <g className="lid lid-l">
-        <rect x="8" y="28" width="43" height="12" rx="3" fill={typeColor(id)} />
-      </g>
-      <g className="lid lid-r">
-        <rect x="49" y="28" width="43" height="12" rx="3" fill={typeColor(id)} />
-      </g>
+    <svg className={`boxart ${lid}`} viewBox="-3 -3 30 26" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
+      {/* colour laid on slightly off the lines, like marker over a sketch */}
+      <path d="M4 8.5 12 12 20 8.5V15.5L12 19 4 15.5Z" fill={col} stroke="none" transform="translate(0.7 0.6)" />
+      <path className="box-inside" d="M4 8.5 12 5 20 8.5 12 12Z" fill="currentColor" stroke="none" />
+      <path d="M3.8 8.6 12 4.9 20.2 8.5" />
+      <path d="M4 8.3 3.9 15.6 12.1 19.1 20.1 15.4 20 8.3M12 12.1V19.2" />
+      <path className="flap" d={left} fill={col} />
+      <path className="flap" d={right} fill={col} />
     </svg>
   );
 }
@@ -43,17 +41,68 @@ export function useBoxes() {
     const d = descendants(id, s.containers);
     return s.items.filter((i) => i.containerId && d.has(i.containerId)).length;
   };
-  const parent = (c: Container) => s.containers.find((x) => x.id === c.parentId)?.name ?? '';
+  const parent = (c: Container) => (c.parentId ? containerPath(c.parentId, s.containers) : '');
   const boxes = [...s.containers].sort((a, b) => (parent(a) + a.name).localeCompare(parent(b) + b.name));
   return { boxes, countIn, parent };
 }
 
-export function BoxTile({ c, count, sub, lid, on, label, onClick }: { c: Container | null; count?: number; sub?: string; lid?: Lid; on?: boolean; label?: string; onClick?: () => void }) {
+/** One box: drawing, name and count. Hold it (or hover it while dragging) to see the full name and what it's in. */
+export function BoxTile({ c, count, sub, lid, on, label, tip, onClick }: { c: Container | null; count?: number; sub?: string; lid?: Lid; on?: boolean; label?: string; tip?: boolean; onClick?: () => void }) {
+  const [held, setHeld] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const fired = useRef(false);
+  const stop = () => {
+    clearTimeout(timer.current);
+    setHeld(false);
+  };
+  const name = c ? c.name || 'Unnamed' : label ?? 'No box';
+  const show = (tip || held) && !!c;
+  const me = useRef<HTMLButtonElement>(null);
+  // Placed on the screen itself, above the box, or below it when the top is too close; kept inside the screen sideways.
+  const [at, setAt] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    if (!show || !me.current) return;
+    const r = me.current.getBoundingClientRect();
+    const x = Math.min(innerWidth - 118, Math.max(118, r.left + r.width / 2));
+    setAt(r.top > 150 ? { left: x, bottom: innerHeight - r.top + 2 } : { left: x, top: r.bottom + 4 });
+  }, [show]);
   return (
-    <button type="button" className={`box-tile ${on ? 'on' : ''}`} data-box={c?.id ?? ''} onClick={onClick}>
-      <BoxArt id={c?.id ?? null} count={count} lid={lid} />
-      <span className="box-name clip">{c ? c.name || 'Unnamed' : label ?? 'No box'}</span>
-      {sub && <span className="muted clip box-sub">{sub}</span>}
+    <button
+      ref={me}
+      type="button"
+      className={`box-tile ${on ? 'on' : ''}`}
+      data-box={c?.id ?? ''}
+      onPointerDown={() => {
+        fired.current = false;
+        timer.current = window.setTimeout(() => {
+          fired.current = true;
+          setHeld(true);
+        }, 400);
+      }}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={(e) => {
+        if (fired.current) {
+          fired.current = false;
+          e.preventDefault();
+          return;
+        }
+        onClick?.();
+      }}
+    >
+      <BoxArt id={c?.id ?? null} lid={lid} />
+      <span className="box-name clip">{name}</span>
+      {count !== undefined && <span className="muted box-sub">{count}</span>}
+      {show && (
+        <span className="box-tip" role="tooltip" style={at}>
+          <b>{name}</b>
+          {sub && <span>in {sub}</span>}
+          {count !== undefined && <span>{count} {count === 1 ? 'item' : 'items'}</span>}
+          {c?.notes && <span>{c.notes}</span>}
+        </span>
+      )}
     </button>
   );
 }
@@ -138,13 +187,13 @@ export function MoveSheet({ items, onClose, onMoved }: { items: Item[]; onClose:
 
 /** Picking where something goes, by tapping the box itself; the picked one opens its lid. */
 export function BoxPick({ value, onChange, exclude, noneLabel }: { value: string | null; onChange: (v: string | null) => void; exclude?: Set<string>; noneLabel?: string }) {
-  const { boxes, parent } = useBoxes();
+  const { boxes, parent, countIn } = useBoxes();
   return (
     <div className="box-grid mini">
       {boxes
         .filter((c) => !exclude?.has(c.id))
         .map((c) => (
-          <BoxTile key={c.id} c={c} sub={parent(c)} on={value === c.id} lid={value === c.id ? 'open' : 'closed'} onClick={() => onChange(value === c.id ? null : c.id)} />
+          <BoxTile key={c.id} c={c} sub={parent(c)} count={countIn(c.id)} on={value === c.id} lid={value === c.id ? 'open' : 'closed'} onClick={() => onChange(value === c.id ? null : c.id)} />
         ))}
       <BoxTile c={null} label={noneLabel} on={!value} onClick={() => onChange(null)} />
     </div>

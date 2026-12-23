@@ -53,6 +53,8 @@ interface ResultObject {
   type: string;
   newType: boolean;
   confidence: number;
+  /** Degrees to turn the item clockwise so it stands upright (0, 90, 180, 270). */
+  turn?: number;
 }
 interface ResultsFile {
   app: string;
@@ -60,12 +62,11 @@ interface ResultsFile {
   results: { id: string; objects: ResultObject[]; error?: string }[];
 }
 
-async function crop(photoId: string, box: ResultObject['box']): Promise<Blob | null> {
+async function crop(photoId: string, box: ResultObject['box'], turn = 0, pad = 0.03): Promise<Blob | null> {
   const url = await photoUrl(photoId);
   if (!url) return null;
   const bmp = await createImageBitmap(await (await fetch(url)).blob());
-  // A little padding, because the model's boxes tend to hug the item too tightly.
-  const pad = 0.03;
+  // A little padding (pad), because the model's boxes tend to hug the item too tightly.
   const x0 = Math.max(0, box[0] - pad) * bmp.width;
   const y0 = Math.max(0, box[1] - pad) * bmp.height;
   const x1 = Math.min(1, box[2] + pad) * bmp.width;
@@ -73,8 +74,14 @@ async function crop(photoId: string, box: ResultObject['box']): Promise<Blob | n
   const w = Math.round(x1 - x0);
   const h = Math.round(y1 - y0);
   if (w < 8 || h < 8) return null;
-  const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
-  c.getContext('2d')!.drawImage(bmp, x0, y0, w, h, 0, 0, w, h);
+  // Upside-down or sideways shots get turned upright.
+  const q = ((Math.round((turn || 0) / 90) % 4) + 4) % 4;
+  const side = q % 2 === 1;
+  const c = Object.assign(document.createElement('canvas'), { width: side ? h : w, height: side ? w : h });
+  const g = c.getContext('2d')!;
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate((q * Math.PI) / 2);
+  g.drawImage(bmp, x0, y0, w, h, -w / 2, -h / 2, w, h);
   bmp.close();
   return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
 }
@@ -109,13 +116,18 @@ async function applyResult(item: Item, objects: ResultObject[] | undefined, mode
   }
   sum.found += objs.length;
   if (objs.length === 1 || !item.photoId) {
-    await put('items', { ...item, sortResult: null, suggestion: suggestion(objs[0], model) });
+    let photoId = item.photoId;
+    if (photoId && objs[0].turn && objs[0].turn % 360) {
+      const blob = await crop(photoId, [0, 0, 1, 1], objs[0].turn, 0);
+      if (blob) photoId = await savePhoto(blob);
+    }
+    await put('items', { ...item, photoId, sortResult: null, suggestion: suggestion(objs[0], model) });
     return;
   }
   // Several items in one photo: one new item per thing found, each with its own cut-out photo.
   let made = 0;
   for (const o of objs) {
-    const blob = await crop(item.photoId, o.box);
+    const blob = await crop(item.photoId, o.box, o.turn);
     if (!blob) continue;
     const photoId = await savePhoto(blob);
     await put('items', newItem({ photoId, containerId: item.containerId, notes: item.notes, suggestion: suggestion(o, model) }));

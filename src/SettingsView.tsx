@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { CutoutEditor } from './CutoutEditor';
 import { deletePhoto, exportBackup, getState, importBackup, put, remove, savePhotoRaw, saveSettings, uid, useStore } from './store';
 import type { Look } from './types';
-import { CurrencySelect, Field, Help, typeColor, usePhotoUrl } from './ui';
+import { CurrencySelect, Field, Help, typeColor, usePhotoUrl, Tag } from './ui';
 
 const PATTERNS: [Look['pattern'], string][] = [
   ['dots', 'Dots'],
@@ -209,15 +209,15 @@ export function SettingsView() {
               {s.types.filter((t) => t.group === g).map((t) => {
                 const used = s.items.filter((i) => i.typeId === t.id).length;
                 return (
-                  <span key={t.id} className="tag" style={{ background: typeColor(t.id) }}>
+                  <Tag key={t.id} small color={typeColor(t.id)}>
                     {t.name}
                     {used > 0 && <span className="tag-n">{used}</span>}
                     {used === 0 && (
-                      <button aria-label={`Remove ${t.name}`} onClick={() => remove('types', t.id)}>
+                      <button className="tag-x" aria-label={`Remove ${t.name}`} onClick={() => remove('types', t.id)}>
                         ×
                       </button>
                     )}
-                  </span>
+                  </Tag>
                 );
               })}
             </div>

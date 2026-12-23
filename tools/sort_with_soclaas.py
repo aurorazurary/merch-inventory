@@ -31,6 +31,7 @@ DEFAULT_MODEL = "qwen3-vl:32b"
 PROMPT = """You sort a collector's anime and game merchandise (谷子).
 The photo shows one or more items laid out together. Find EVERY separate item.
 Ignore the table, the floor, hands and packaging scraps that are not items.
+Also ignore size references placed next to the goods: an ID or student card and an earphone case are not items.
 
 For each item give:
 - "bbox_2d": [x1, y1, x2, y2] around the whole item, on a 0-1000 scale of the image width and height.
@@ -41,10 +42,11 @@ For each item give:
 - "pokemon": the Pokémon's English name if a Pokémon is shown, otherwise "".
 - "name": a short label for the item, e.g. "Mio birthday badge".
 - "confidence": 0 to 1, how sure you are about series and character together.
+- "turn": how many degrees the item must be turned clockwise to stand upright: 0, 90, 180 or 270.
 Read any printed text (logos, names, Japanese or Chinese) as clues. Use "" when you do not know; do not guess wildly.
 
 Reply with a JSON array only, no other text:
-[{{"bbox_2d":[...],"type":"...","series":"...","character":"...","pokemon":"","name":"...","confidence":0.8}}]"""
+[{{"bbox_2d":[...],"type":"...","series":"...","character":"...","pokemon":"","name":"...","confidence":0.8,"turn":0}}]"""
 
 
 def load_env(path):
@@ -106,10 +108,14 @@ def clean(obj, type_names):
     except (TypeError, ValueError):
         conf = 0.5
     s = lambda k: str(obj.get(k) or "").strip()
+    try:
+        turn = int(round(float(obj.get("turn") or 0) / 90)) % 4 * 90
+    except (TypeError, ValueError):
+        turn = 0
     return {
         "box": [round(x1 / 1000, 4), round(y1 / 1000, 4), round(x2 / 1000, 4), round(y2 / 1000, 4)],
         "name": s("name"), "series": s("series"), "character": s("character"), "pokemon": s("pokemon"),
-        "type": type_name, "newType": new_type, "confidence": round(conf, 2),
+        "type": type_name, "newType": new_type, "confidence": round(conf, 2), "turn": turn,
     }
 
 

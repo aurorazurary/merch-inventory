@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BoxPick, BoxTile } from './Boxes';
 import { ItemCard } from './ItemsView';
-import { descendants } from './money';
+import { containerPath, descendants } from './money';
 import { deleteContainer, put, savePhoto, uid, useStore } from './store';
 import type { Container, Item } from './types';
 import { Field, Help, Photo, Sheet } from './ui';
@@ -64,7 +64,7 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
 
       <div className="box-grid">
         {children.map((c) => (
-          <BoxTile key={c.id} c={c} count={countIn(c.id)} onClick={() => setAt(c.id)} />
+          <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={cur ? containerPath(cur.id, s.containers) : ''} onClick={() => setAt(c.id)} />
         ))}
         <button type="button" className="box-tile add" onClick={() => setEdit({ id: uid(), name: '', parentId: here, photoId: null, notes: '', updatedAt: 0 })}>
           <span className="box-plus" aria-hidden>+</span>

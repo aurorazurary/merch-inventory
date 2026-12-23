@@ -201,7 +201,7 @@ export function Tag({ children, color, on, small, onClick }: { children: ReactNo
     <svg className="label-shape" width={w + p + 4} height={h + 4} viewBox={`${-p - 1} -1 ${w + p + 4} ${h + 4}`} style={{ left: -p - 1, top: -1 }} aria-hidden>
       {on && <path d={d} transform="translate(2 2)" fill="var(--ink)" />}
       <path d={d} fill={solid ? color ?? 'var(--surface)' : 'none'} stroke="var(--ink)" strokeWidth={sw} strokeDasharray={solid ? undefined : '4 3'} strokeLinejoin="round" />
-      <circle cx={-p / 2 + 1} cy={h / 2} r={small ? 2 : 2.8} fill="var(--surface)" stroke="var(--ink)" strokeWidth="1.5" />
+      <circle cx={-p / 4 + 0.5} cy={h / 2} r={small ? 2 : 2.8} fill="var(--surface)" stroke="var(--ink)" strokeWidth="1.5" />
     </svg>
   );
   if (onClick)
