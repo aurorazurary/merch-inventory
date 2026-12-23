@@ -54,7 +54,6 @@ export function App() {
 
   return (
     <div className="app">
-      <div className="gingham" aria-hidden />
       <main>
         {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem({ containerId: lastBox() }))} onSort={() => setSorting('sort')} onReview={() => setSorting('review')} />}
         {tab === 'boxes' && <ContainersView onEdit={setEditing} onCapture={(containerId) => setCamera({ containerId })} />}

@@ -1,18 +1,56 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { containerPath, fmt, itemCost } from './money';
 import { isUnsorted, needsSorting } from './sorting';
 import { put, remove, useStore } from './store';
 import type { Item } from './types';
 import { ContainerSelect, Help, Mascot, Photo, Sheet, typeColor } from './ui';
 
-export function ItemCard({ item, selected, onClick }: { item: Item; selected?: boolean; onClick: () => void }) {
+/** Hold-to-select: fires after a short press, and swallows the click that follows it. */
+function useLongPress(onLong?: () => void) {
+  const timer = useRef<number | undefined>(undefined);
+  const start = useRef<[number, number] | null>(null);
+  const fired = useRef(false);
+  const stop = () => {
+    clearTimeout(timer.current);
+    start.current = null;
+  };
+  if (!onLong) return {};
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      fired.current = false;
+      start.current = [e.clientX, e.clientY];
+      timer.current = window.setTimeout(() => {
+        fired.current = true;
+        navigator.vibrate?.(15);
+        onLong();
+      }, 450);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (start.current && Math.hypot(e.clientX - start.current[0], e.clientY - start.current[1]) > 10) stop();
+    },
+    onPointerUp: stop,
+    onPointerLeave: stop,
+    onPointerCancel: stop,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onClickCapture: (e: React.MouseEvent) => {
+      if (fired.current) {
+        fired.current = false;
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    },
+  };
+}
+
+export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item; selected?: boolean; onClick: () => void; onLongPress?: () => void }) {
   const s = useStore();
+  const press = useLongPress(onLongPress);
   const cost = itemCost(item, s);
   const type = s.types.find((t) => t.id === item.typeId);
   const unsorted = !item.name && !item.series && !item.typeId;
   const sug = item.suggestion;
   return (
-    <button className={`card item ${selected ? 'selected' : ''}`} onClick={onClick}>
+    <button className={`card item ${selected ? 'selected' : ''}`} onClick={onClick} {...press}>
       <Photo id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
       <div className="item-body">
         <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || 'To review' : unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
@@ -59,11 +97,12 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       .sort((a, b) => b.createdAt - a.createdAt);
   }, [s.items, s.containers, q, type, series]);
 
-  const toggle = (id: string) => {
-    const n = new Set(sel);
-    n.has(id) ? n.delete(id) : n.add(id);
-    setSel(n);
-  };
+  const toggle = (id: string) =>
+    setSel((cur) => {
+      const n = new Set(cur);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
 
   return (
     <div className="view">
@@ -81,17 +120,12 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
             Sort with AI
           </button>
         )}
-        {s.items.length > 0 && (
-          <button className="btn small" onClick={() => setSel(sel ? null : new Set())}>
-            {sel ? 'Cancel' : 'Select'}
-          </button>
-        )}
         <Mascot />
       </header>
 
       <Help id="items">
         Tap the camera button to photograph your goods one after another. Photos stay inside this app, not in your phone's album. Each shot becomes an
-        unsorted item you can fill in later.
+        unsorted item you can fill in later. Hold an item to select several.
       </Help>
 
       {s.items.length > 0 && (
@@ -131,13 +165,16 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       ) : (
         <div className="item-grid">
           {shown.map((i) => (
-            <ItemCard key={i.id} item={i} selected={sel?.has(i.id)} onClick={() => (sel ? toggle(i.id) : onEdit(i))} />
+            <ItemCard key={i.id} item={i} selected={sel?.has(i.id)} onClick={() => (sel ? toggle(i.id) : onEdit(i))} onLongPress={() => (sel ? toggle(i.id) : setSel(new Set([i.id])))} />
           ))}
         </div>
       )}
 
       {sel && (
         <div className="actionbar">
+          <button className="btn small" onClick={() => setSel(null)}>
+            Cancel
+          </button>
           <span>{sel.size} selected</span>
           <span className="grow" />
           <button className="btn small" disabled={!sel.size} onClick={() => setMoving(true)}>
