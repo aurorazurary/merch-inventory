@@ -297,12 +297,17 @@ export function DateField({ value, onChange }: { value: DateRange | null; onChan
 export function Tag({ children, color, on, small, onClick }: { children: ReactNode; color?: string; on?: boolean; small?: boolean; onClick?: () => void }) {
   const ref = useRef<HTMLElement>(null);
   const [w, setW] = useState(0);
+  const [H, setH] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setW(el.offsetWidth));
+    const measure = () => {
+      setW(el.offsetWidth);
+      setH(el.offsetHeight);
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setW(el.offsetWidth);
+    measure();
     return () => ro.disconnect();
   }, []);
   const h = small ? 22 : 30, p = small ? 8 : 11, r = small ? 5 : 8;
@@ -310,7 +315,7 @@ export function Tag({ children, color, on, small, onClick }: { children: ReactNo
   const sw = solid ? 2 : 1.5, e = sw / 2;
   const d = `M0 ${e} H${w - r} Q${w - e} ${e} ${w - e} ${r} V${h - r} Q${w - e} ${h - e} ${w - r} ${h - e} H0 L${-p + e} ${h / 2} Z`;
   const shape = w > 0 && (
-    <svg className="label-shape" width={w + p + 4} height={h + 4} viewBox={`${-p - 1} -1 ${w + p + 4} ${h + 4}`} style={{ left: -p - 1, top: -1 }} aria-hidden>
+    <svg className="label-shape" width={w + p + 4} height={h + 4} viewBox={`${-p - 1} -1 ${w + p + 4} ${h + 4}`} style={{ left: -p - 1, top: Math.max(0, (H - h) / 2) - 1 }} aria-hidden>
       {on && <path d={d} transform="translate(2 2)" fill="var(--ink)" />}
       <path d={d} fill={solid ? color ?? 'var(--surface)' : 'none'} stroke="var(--ink)" strokeWidth={sw} strokeDasharray={solid ? undefined : '4 3'} strokeLinejoin="round" />
       <circle cx={-p / 4 + 0.5} cy={h / 2} r={small ? 2 : 2.8} fill="var(--surface)" stroke="var(--ink)" strokeWidth="1.5" />

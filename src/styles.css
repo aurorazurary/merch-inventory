@@ -438,3 +438,9 @@ button.list-row { font-weight: 800; }
 .ask p { margin: 0 0 10px; font: 700 26px var(--hfont); color: var(--heading); }
 .ask .row { justify-content: flex-end; gap: 12px; }
 .ask .btn.primary.danger { --mk: var(--pink); color: var(--danger); }
+
+/* the box the picked items are in now */
+.box-from { --mk: var(--pink); font-size: 12px; font-weight: 800; color: var(--ink); padding: 0 3px; line-height: 1.3;
+  background: linear-gradient(transparent 50%, var(--mk) 50%, var(--mk) 92%, transparent 92%); }
+/* marker highlights sit on the text line, however tall the tap area is */
+.btn.primary, .seg button.on, .chip.on, .chips.recent .chip.on { background-size: 100% 1.4em; background-position: 0 50%; background-repeat: no-repeat; }

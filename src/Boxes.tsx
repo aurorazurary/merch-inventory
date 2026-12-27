@@ -70,7 +70,7 @@ export function useBoxes() {
 }
 
 /** One box: drawing, name and count. Hold it (or hover it while dragging) to see the full name and what it's in. */
-export function BoxTile({ c, count, sub, lid, on, label, tip, onClick }: { c: Container | null; count?: number; sub?: string; lid?: Lid; on?: boolean; label?: string; tip?: boolean; onClick?: () => void }) {
+export function BoxTile({ c, count, sub, lid, on, label, tip, from, onClick }: { c: Container | null; count?: number; sub?: string; lid?: Lid; on?: boolean; label?: string; tip?: boolean; from?: string; onClick?: () => void }) {
   const [held, setHeld] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const fired = useRef(false);
@@ -118,12 +118,14 @@ export function BoxTile({ c, count, sub, lid, on, label, tip, onClick }: { c: Co
       <BoxArt id={c?.id ?? null} lid={lid} />
       <span className="box-name clip">{name}</span>
       {count !== undefined && <span className="muted box-sub">{count}</span>}
+      {from && <span className="box-from">{from}</span>}
       {show && (
         <span className="box-tip" role="tooltip" style={at}>
           <b>{name}</b>
           {sub && <span>in {sub}</span>}
           {count !== undefined && <span>{count} {count === 1 ? 'item' : 'items'}</span>}
           {c?.notes && <span>{c.notes}</span>}
+          {from && <span>{from}</span>}
         </span>
       )}
     </button>
@@ -159,8 +161,29 @@ export async function dropInto(items: Item[], boxId: string | null, setLid: (l: 
 }
 
 /** Move sheet: tap a box and the items float over to it; Move drops them in. */
+/**
+ * Where the picked items are now: box id (or null for no box) → how many. Shown on those boxes as "from here",
+ * so a mixed pick still says where each part came from.
+ */
+export function useFrom(items: Item[]) {
+  const known = new Set(useStore().containers.map((c) => c.id));
+  const from = new Map<string | null, number>();
+  for (const i of items) {
+    const k = i.containerId && known.has(i.containerId) ? i.containerId : null;
+    from.set(k, (from.get(k) ?? 0) + 1);
+  }
+  const label = (id: string | null) => {
+    const n = from.get(id);
+    if (!n) return undefined;
+    return from.size === 1 ? 'from here' : `${n} from here`;
+  };
+  const only = from.size === 1 ? [...from.keys()][0] : undefined; // all came from one place
+  return { from, label, only };
+}
+
 export function MoveSheet({ items, onClose, onMoved }: { items: Item[]; onClose: () => void; onMoved: () => void }) {
   const { boxes, countIn, parent } = useBoxes();
+  const { label: fromLabel, only } = useFrom(items);
   const [target, setTarget] = useState<string | null | undefined>(undefined);
   const [lid, setLid] = useState<Lid>('closed');
   const [dropping, setDropping] = useState(false);
@@ -168,15 +191,17 @@ export function MoveSheet({ items, onClose, onMoved }: { items: Item[]; onClose:
   const stage = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
-  // Float the held items to just above the picked box.
+  // Float the held items to just above the picked box. Before one is picked they hang over the box they came from.
   useLayoutEffect(() => {
     const st = stage.current;
     if (!st) return;
-    if (target === undefined) return setPos(null);
-    const tile = st.querySelector<HTMLElement>(`[data-box="${target ?? ''}"]`);
+    const at = target !== undefined ? target : only;
+    if (at === undefined) return setPos(null);
+    const tile = st.querySelector<HTMLElement>(`[data-box="${at ?? ''}"]`);
     if (!tile) return;
     setPos({ left: tile.offsetLeft + tile.offsetWidth / 2, top: tile.offsetTop - 18 });
-  }, [target]);
+  }, [target, only]);
+  const already = target !== undefined && only !== undefined && target === only;
 
   const go = async () => {
     if (target === undefined) return;
@@ -190,8 +215,8 @@ export function MoveSheet({ items, onClose, onMoved }: { items: Item[]; onClose:
       title={items.length > 1 ? `Move ${items.length} items` : 'Move'}
       onClose={onClose}
       footer={
-        <button className="btn primary grow" disabled={target === undefined || busy} onClick={go}>
-          Drop it in
+        <button className="btn primary grow" disabled={target === undefined || busy || already} onClick={go}>
+          {already ? 'Already in here' : 'Drop it in'}
         </button>
       }
     >
@@ -200,10 +225,10 @@ export function MoveSheet({ items, onClose, onMoved }: { items: Item[]; onClose:
           <Held items={items} dropping={dropping} />
         </div>
         <div className="box-grid">
+          <BoxTile c={null} on={target === null} from={fromLabel(null)} onClick={() => !busy && setTarget(null)} />
           {boxes.map((c) => (
-            <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} on={target === c.id} lid={target === c.id ? (lid === 'closed' && !busy ? 'peek' : lid) : 'closed'} onClick={() => !busy && setTarget(c.id)} />
+            <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} on={target === c.id} from={fromLabel(c.id)} lid={target === c.id ? (lid === 'closed' && !busy ? 'peek' : lid) : 'closed'} onClick={() => !busy && setTarget(c.id)} />
           ))}
-          <BoxTile c={null} on={target === null} onClick={() => !busy && setTarget(null)} />
         </div>
       </div>
     </Sheet>

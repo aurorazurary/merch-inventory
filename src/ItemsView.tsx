@@ -4,7 +4,7 @@ import { containerPath, fmt, itemCost } from './money';
 import { isUnsorted, needsSorting } from './sorting';
 import { put, putMany, removeMany, saveSettings, useStore } from './store';
 import type { Item } from './types';
-import { BoxTile, Held, MoveSheet, dropInto, useBoxes, type Lid } from './Boxes';
+import { BoxTile, Held, MoveSheet, dropInto, useBoxes, useFrom, type Lid } from './Boxes';
 import { ask, Mascot, toast, Photo, Tag, typeColor } from './ui';
 
 /** True while two fingers are on the grid, so a pinch never turns into a hold. */
@@ -95,6 +95,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   const itemsRef = useRef(s.items);
   itemsRef.current = s.items;
   const { boxes, countIn, parent } = useBoxes();
+  const { label: fromLabel } = useFrom(dock && sel ? s.items.filter((x) => sel.has(x.id)) : []);
 
   const unsortedCount = s.items.filter(isUnsorted).length;
   const sortable = s.items.filter(needsSorting).length;
@@ -443,9 +444,9 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
         <>
           <div className={`dock ${dock.top ? 'top' : ''}`}>
             <div className="box-grid mini">
-              <BoxTile c={null} on={dock.over === null} />
+              <BoxTile c={null} on={dock.over === null} from={fromLabel(null)} />
               {boxes.map((c) => (
-                <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} on={dock.over === c.id} tip={dock.over === c.id && !dock.dropping} lid={dock.over === c.id ? dock.lid : 'closed'} />
+                <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} from={fromLabel(c.id)} on={dock.over === c.id} tip={dock.over === c.id && !dock.dropping} lid={dock.over === c.id ? dock.lid : 'closed'} />
               ))}
             </div>
           </div>
