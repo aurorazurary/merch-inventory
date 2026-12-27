@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { syncNow, useCloud } from './cloud';
 import { containerPath, fmt, itemCost } from './money';
 import { isUnsorted, needsSorting } from './sorting';
-import { put, remove, saveSettings, useStore } from './store';
+import { put, putMany, removeMany, saveSettings, useStore } from './store';
 import type { Item } from './types';
 import { BoxTile, Held, MoveSheet, dropInto, useBoxes, type Lid } from './Boxes';
-import { Help, Mascot, Photo, Tag, typeColor } from './ui';
+import { ask, Mascot, toast, Photo, Tag, typeColor } from './ui';
+
+/** True while two fingers are on the grid, so a pinch never turns into a hold. */
+let pinching = false;
 
 /** Hold-to-select: fires after a short press, and swallows the click that follows it. */
 function useLongPress(onLong?: (x: number, y: number) => void) {
@@ -22,6 +26,7 @@ function useLongPress(onLong?: (x: number, y: number) => void) {
       start.current = [e.clientX, e.clientY];
       const [x, y] = [e.clientX, e.clientY];
       timer.current = window.setTimeout(() => {
+        if (pinching) return;
         fired.current = true;
         navigator.vibrate?.(15);
         onLong(x, y);
@@ -77,13 +82,14 @@ const onLaptop = typeof matchMedia !== 'undefined' && matchMedia('(hover: hover)
 
 export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { onEdit: (i: Item) => void; onBundle: (ids: string[]) => void; onAddBlank: () => void; onSort: () => void; onReview: () => void }) {
   const s = useStore();
+  const cloud = useCloud();
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [series, setSeries] = useState('');
   const [sel, setSel] = useState<Set<string> | null>(null);
   const [moving, setMoving] = useState(false);
   // hold still a little longer after selecting: the boxes come up and the items can be dragged into one
-  const [dock, setDock] = useState<{ over: string | null | undefined; lid: Lid; dropping: boolean } | null>(null);
+  const [dock, setDock] = useState<{ over: string | null | undefined; lid: Lid; dropping: boolean; top: boolean } | null>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const gpos = useRef('');
   const itemsRef = useRef(s.items);
@@ -96,6 +102,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   const usedTypes = useMemo(() => s.types.filter((t) => s.items.some((i) => i.typeId === t.id)), [s.types, s.items]);
   const seriesList = useMemo(() => [...new Set(s.items.map((i) => i.series).filter(Boolean))].sort(), [s.items]);
 
+  const typeName = useMemo(() => new Map(s.types.map((t) => [t.id, t.name])), [s.types]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return s.items
@@ -103,11 +110,11 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       .filter((i) => !series || i.series === series)
       .filter((i) => {
         if (!needle) return true;
-        const hay = [i.name, i.series, i.character, i.pokemon, i.notes, i.place, i.source, i.country, containerPath(i.containerId, s.containers)].join(' ').toLowerCase();
+        const hay = [i.name, i.series, i.character, i.pokemon, i.notes, i.place, i.source, i.country, typeName.get(i.typeId ?? '') ?? '', i.suggestion?.typeName, i.suggestion?.series, i.suggestion?.character, i.suggestion?.name, containerPath(i.containerId, s.containers)].join(' ').toLowerCase();
         return hay.includes(needle);
       })
       .sort((a, b) => b.createdAt - a.createdAt);
-  }, [s.items, s.containers, q, type, series]);
+  }, [s.items, s.containers, typeName, q, type, series]);
 
   const toggle = (id: string) =>
     setSel((cur) => {
@@ -119,12 +126,12 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   // ---- hold, then slide: selects every card between where you started and where your finger is ----
   const ids = useRef<string[]>([]);
   ids.current = shown.map((i) => i.id);
-  type Drag = { add: boolean; start: number; base: Set<string>; x: number; y: number; sx: number; sy: number; moved: boolean; box: string[] | null; over: string | null | undefined; hold: number };
+  type Drag = { add: boolean; start: number; base: Set<string>; x: number; y: number; sx: number; sy: number; moved: boolean; box: string[] | null; over: string | null | undefined; hold: number; armed: boolean };
   const drag = useRef<Drag | null>(null);
   const beginDrag = (id: string, x: number, y: number, current: Set<string> | null) => {
     const base = new Set(current ?? []);
     const add = !base.has(id);
-    const d: Drag = { add, start: ids.current.indexOf(id), base: new Set(base), x, y, sx: x, sy: y, moved: false, box: null, over: undefined, hold: 0 };
+    const d: Drag = { add, start: ids.current.indexOf(id), base: new Set(base), x, y, sx: x, sy: y, moved: false, box: null, over: undefined, hold: 0, armed: false };
     drag.current = d;
     if (add) base.add(id);
     else base.delete(id);
@@ -137,7 +144,10 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       d.box = [...picked];
       navigator.vibrate?.([10, 40, 10]);
       gpos.current = `translate(${d.x}px, ${d.y}px)`;
-      setDock({ over: undefined, lid: 'closed', dropping: false });
+      // the boxes come up on the side away from the finger, and nothing counts until the finger actually moves
+      d.sx = d.x;
+      d.sy = d.y;
+      setDock({ over: undefined, lid: 'closed', dropping: false, top: d.y > innerHeight / 2 });
     }, 550);
   };
   useEffect(() => {
@@ -155,7 +165,19 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
     // Near the top or bottom edge the page scrolls by itself, so a long list can be swept in one go.
     const tick = () => {
       const d = drag.current;
-      if (!d || d.box) return;
+      if (!d) return;
+      if (d.box) {
+        // near the dock's top or bottom edge the boxes scroll, so every box can be reached
+        const dk = document.querySelector<HTMLElement>('.dock');
+        if (dk) {
+          const r = dk.getBoundingClientRect();
+          const e = 56;
+          const v = d.y >= r.top && d.y < r.top + e ? -(r.top + e - d.y) / 5 : d.y <= r.bottom && d.y > r.bottom - e ? (d.y - (r.bottom - e)) / 5 : 0;
+          if (v) dk.scrollTop += v;
+        }
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const edge = 90;
       const v = d.y < edge ? -(edge - d.y) / 4 : d.y > innerHeight - edge - 90 ? (d.y - (innerHeight - edge - 90)) / 4 : 0;
       if (v) {
@@ -173,6 +195,9 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       if (d.box) {
         gpos.current = `translate(${x}px, ${y}px)`;
         if (ghost.current) ghost.current.style.transform = gpos.current;
+        if (!raf) raf = requestAnimationFrame(tick);
+        if (!d.armed && Math.hypot(x - d.sx, y - d.sy) < 24) return;
+        d.armed = true;
         const tile = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-box]');
         const over = tile ? tile.dataset.box || null : undefined;
         if (over !== d.over) {
@@ -246,7 +271,15 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
     let latest = size;
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
     const start = (e: TouchEvent) => {
-      if (e.touches.length === 2) pinch = { d: dist(e.touches), size: latest };
+      if (e.touches.length !== 2) return;
+      pinch = { d: dist(e.touches), size: latest };
+      pinching = true;
+      const d = drag.current;
+      if (d && !d.box) {
+        drag.current = null;
+        clearTimeout(d.hold);
+        setSel(d.base.size ? new Set(d.base) : null);
+      }
     };
     const moveT = (e: TouchEvent) => {
       if (!pinch || e.touches.length !== 2) return;
@@ -255,6 +288,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       setSize(latest);
     };
     const endT = (e: TouchEvent) => {
+      if (e.touches.length === 0) pinching = false;
       if (pinch && e.touches.length < 2) {
         pinch = null;
         saveSettings({ gridSize: latest });
@@ -293,6 +327,11 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
         <h1>My merch</h1>
         <span className="count">{s.items.length}</span>
         <span className="grow" />
+        {cloud.session && cloud.error && !cloud.syncing && (
+          <button className="btn small danger" onClick={() => syncNow().catch(() => {})}>
+            Sync failed · retry
+          </button>
+        )}
         {reviewCount > 0 && (
           <button className="btn small primary" onClick={onReview}>
             Review {reviewCount}
@@ -306,10 +345,6 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
         <Mascot />
       </header>
 
-      <Help id="items">
-        Tap the camera button to photograph your goods one after another. Photos stay inside this app, not in your phone's album. Each shot becomes an
-        unsorted item you can fill in later. Hold an item and slide to select several, or keep holding to drag it into a box. Pinch to resize.
-      </Help>
 
       {s.items.length > 0 && (
         <div className="filters">
@@ -344,9 +379,8 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
         <div className="empty">
           <Mascot />
           <p>Nothing recorded yet.</p>
-          <p className="muted">Start with the camera button below, or</p>
           <button className="btn" onClick={onAddBlank}>
-            Add an item without a photo
+            Add without photo
           </button>
         </div>
       ) : shown.length === 0 ? (
@@ -365,7 +399,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
             <button className="btn small" onClick={() => setSel(null)}>
               Cancel
             </button>
-            <span>{sel.size} selected</span>
+            <span className="sel-n">{sel.size}</span>
             <button className="btn small" onClick={() => setSel(sel.size === shown.length ? new Set() : new Set(shown.map((i) => i.id)))}>
               {sel.size === shown.length ? 'None' : 'All'}
             </button>
@@ -381,9 +415,11 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
             className="btn small danger"
             disabled={!sel.size}
             onClick={async () => {
-              if (!confirm(`Delete ${sel.size} item(s) and their photos?`)) return;
-              for (const id of sel) await remove('items', id);
+              if (!(await ask(`Delete ${sel.size}?`))) return;
+              const gone = s.items.filter((x) => sel.has(x.id));
+              await removeMany('items', [...sel]);
               setSel(null);
+              toast(`Deleted ${gone.length}`, () => putMany('items', gone));
             }}
           >
             Delete
@@ -405,12 +441,12 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
 
       {dock && sel && (
         <>
-          <div className="dock">
-            <div className="box-grid">
+          <div className={`dock ${dock.top ? 'top' : ''}`}>
+            <div className="box-grid mini">
+              <BoxTile c={null} on={dock.over === null} />
               {boxes.map((c) => (
                 <BoxTile key={c.id} c={c} count={countIn(c.id)} sub={parent(c)} on={dock.over === c.id} tip={dock.over === c.id && !dock.dropping} lid={dock.over === c.id ? dock.lid : 'closed'} />
               ))}
-              <BoxTile c={null} on={dock.over === null} />
             </div>
           </div>
           <div className="drag-ghost" ref={ghost} style={{ transform: gpos.current }}>

@@ -12,6 +12,29 @@ export function setOnLocalChange(fn: () => void) {
   onLocalChange = fn;
 }
 
+/**
+ * Records edited here and not yet sent to the cloud ("table|id"). Sync sends exactly these, so it never depends on
+ * comparing this device's clock with another device's.
+ */
+let dirty: Set<string> | null = null;
+async function dirtySet() {
+  if (!dirty) dirty = new Set((await kvGet<string[]>('sync:dirty')) ?? []);
+  return dirty;
+}
+async function markDirty(table: Table, ids: string[]) {
+  const d = await dirtySet();
+  for (const id of ids) d.add(`${table}|${id}`);
+  await kvSet('sync:dirty', [...d]);
+}
+export async function takeDirty(): Promise<string[]> {
+  return [...(await dirtySet())];
+}
+export async function clearDirty(keys: string[]) {
+  const d = await dirtySet();
+  for (const k of keys) d.delete(k);
+  await kvSet('sync:dirty', [...d]);
+}
+
 const dbp = openDB('merch-inventory', 1, {
   upgrade(db) {
     for (const t of [...TABLES, 'photos']) db.createObjectStore(t, { keyPath: 'id' });
@@ -88,26 +111,74 @@ export async function load() {
 }
 
 export async function put<T extends Table>(table: T, rec: Rec[T]): Promise<Rec[T]> {
-  const saved = { ...rec, updatedAt: Date.now() };
-  await (await dbp).put(table, saved);
+  return (await putMany(table, [rec]))[0];
+}
+
+/** Saves many records in one go: one database write and one screen update, so moving 100 items stays quick. */
+export async function putMany<T extends Table>(table: T, recs: Rec[T][]): Promise<Rec[T][]> {
+  if (!recs.length) return [];
+  const now = Date.now();
+  const saved = recs.map((r) => {
+    const x = { ...r, updatedAt: now } as Rec[T] & { deletedAt?: number };
+    delete x.deletedAt;
+    return x as Rec[T];
+  });
+  const tx = (await dbp).transaction(table, 'readwrite');
+  await Promise.all([...saved.map((r) => tx.store.put(r)), tx.done]);
+  const byId = new Map(saved.map((r) => [r.id, r]));
   const list = state[table] as Rec[T][];
-  const exists = list.some((r) => r.id === saved.id);
-  set({ [table]: exists ? list.map((r) => (r.id === saved.id ? saved : r)) : [...list, saved] } as Partial<State>);
+  const kept = list.map((r) => byId.get(r.id) ?? r);
+  const added = saved.filter((r) => !list.some((x) => x.id === r.id));
+  set({ [table]: [...kept, ...added] } as Partial<State>);
+  await markDirty(table, saved.map((r) => r.id));
   onLocalChange();
   return saved;
 }
 
-/** Soft delete: keeps a tombstone so a later cloud sync can pass the deletion on. */
+/**
+ * Soft delete: keeps a tombstone so a later cloud sync can pass the deletion on.
+ * Photos stay for a week (see purgeDeletedPhotos), so Undo can bring an item back whole.
+ */
 export async function remove<T extends Table>(table: T, id: string) {
+  await removeMany(table, [id]);
+}
+export async function removeMany<T extends Table>(table: T, ids: string[]) {
   const list = state[table] as Rec[T][];
-  const rec = list.find((r) => r.id === id);
-  if (!rec) return;
-  const db = await dbp;
-  await db.put(table, { ...rec, updatedAt: Date.now(), deletedAt: Date.now() });
-  const photoId = (rec as { photoId?: string | null }).photoId;
-  if (photoId) await deletePhoto(photoId);
-  set({ [table]: list.filter((r) => r.id !== id) } as Partial<State>);
+  const gone = list.filter((r) => ids.includes(r.id));
+  if (!gone.length) return;
+  const now = Date.now();
+  const tx = (await dbp).transaction(table, 'readwrite');
+  await Promise.all([...gone.map((r) => tx.store.put({ ...r, updatedAt: now, deletedAt: now })), tx.done]);
+  const goneIds = new Set(gone.map((r) => r.id));
+  set({ [table]: list.filter((r) => !goneIds.has(r.id)) } as Partial<State>);
+  await markDirty(table, [...goneIds]);
   onLocalChange();
+}
+
+const WEEK = 7 * 86_400_000;
+/** Photos of things deleted over a week ago are removed for good. Returns their ids, so the cloud copies can go too. */
+export async function purgeDeletedPhotos(): Promise<string[]> {
+  const purged = new Set((await kvGet<string[]>('photos:purged')) ?? []);
+  const live = new Set<string>();
+  const old: string[] = [];
+  for (const t of TABLES)
+    for (const r of (await allRecords(t)) as { deletedAt?: number; photoId?: string | null }[]) {
+      if (!r.photoId) continue;
+      if (!r.deletedAt) live.add(r.photoId);
+      else if (Date.now() - r.deletedAt > WEEK && !purged.has(r.photoId)) old.push(r.photoId);
+    }
+  const out = old.filter((id) => !live.has(id));
+  for (const id of out) {
+    await deletePhoto(id);
+    purged.add(id);
+  }
+  if (out.length) await kvSet('photos:purged', [...purged]);
+  return out;
+}
+
+/** Ask the browser not to clear this app's data when the phone runs low on space or the app isn't opened for a while. */
+export function keepData() {
+  navigator.storage?.persist?.().catch(() => {});
 }
 
 // ---------- raw access for cloud sync (no updatedAt bump) ----------
@@ -150,8 +221,8 @@ export function newItem(patch: Partial<Item> = {}): Item {
 export async function deleteContainer(id: string) {
   const c = state.containers.find((x) => x.id === id);
   if (!c) return;
-  for (const child of state.containers.filter((x) => x.parentId === id)) await put('containers', { ...child, parentId: c.parentId });
-  for (const it of state.items.filter((x) => x.containerId === id)) await put('items', { ...it, containerId: c.parentId });
+  await putMany('containers', state.containers.filter((x) => x.parentId === id).map((child) => ({ ...child, parentId: c.parentId })));
+  await putMany('items', state.items.filter((x) => x.containerId === id).map((it) => ({ ...it, containerId: c.parentId })));
   await remove('containers', id);
 }
 
@@ -187,8 +258,7 @@ async function shrink(blob: Blob, max = 1280): Promise<Blob> {
   }
 }
 
-export async function savePhoto(blob: Blob): Promise<string> {
-  const id = uid();
+export async function savePhoto(blob: Blob, id: string = uid()): Promise<string> {
   await (await dbp).put('photos', { id, blob: await shrink(blob) });
   return id;
 }

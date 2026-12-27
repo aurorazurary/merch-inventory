@@ -2,10 +2,10 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Camera } from './Camera';
 import { fmt, fmtDate, itemCost } from './money';
 import { isUnsorted } from './sorting';
-import { getState, put, remove, uid, useStore } from './store';
+import { getState, put, putMany, remove, uid, useStore } from './store';
 import { SOURCES, type DateRange, type Item } from './types';
 import { BoxPick } from './Boxes';
-import { CurrencySelect, Photo, Sheet, Tag, typeColor } from './ui';
+import { ask, CurrencySelect, toast, Photo, Sheet, Tag, typeColor } from './ui';
 
 /** Most-used first, then most recent, without blanks or repeats. */
 function ranked(values: string[], limit: number): string[] {
@@ -67,6 +67,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
   const [dateMode, setDateMode] = useState<'exact' | 'range'>(item.date && item.date.from !== item.date.to ? 'range' : 'exact');
   const [otherSource, setOtherSource] = useState(false);
   const [retake, setRetake] = useState(false);
+  const [pickedCur, setPickedCur] = useState<string | null>(null); // a currency picked before any amount is typed
   const up = (patch: Partial<Item>) => setD((x) => ({ ...x, ...patch }));
   const exists = s.items.some((i) => i.id === item.id);
   const others = s.items.filter((i) => i.id !== item.id);
@@ -87,7 +88,8 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
   const typeName = newType ?? s.types.find((t) => t.id === d.typeId)?.name ?? '';
   const autoName = [d.character || d.series, shortType(typeName)].filter(Boolean).join(' · ');
   const cost = itemCost(d, { items: s.items.map((i) => (i.id === d.id ? d : i)), bundles: s.bundles });
-  const queue = s.items.filter((i) => i.id !== item.id && isUnsorted(i)).sort((a, b) => a.createdAt - b.createdAt);
+  // the rest of this batch first, in shooting order, then anything older
+  const queue = s.items.filter((i) => i.id !== item.id && isUnsorted(i)).sort((a, b) => +(a.createdAt < item.createdAt) - +(b.createdAt < item.createdAt) || a.createdAt - b.createdAt);
 
   // ---- AI guess (from mass sorting) ----
   const sug = d.suggestion;
@@ -104,6 +106,19 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
     });
   }
 
+  const changed = !!newType?.trim() || JSON.stringify(d) !== JSON.stringify(item);
+  async function close() {
+    if (changed && !(await ask('Discard changes?', 'Discard'))) return;
+    onClose();
+  }
+  async function remove1() {
+    if (!(await ask('Delete item?'))) return;
+    const before = getState().items.find((i) => i.id === d.id);
+    await remove('items', d.id);
+    onClose();
+    if (before) toast('Deleted', () => putMany('items', [before]));
+  }
+
   async function save(): Promise<boolean> {
     let typeId = d.typeId;
     if (newType?.trim()) {
@@ -116,7 +131,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
 
   // ---- price ----
   function setAmount(v: string) {
-    up({ price: v === '' ? null : { amount: Number(v), currency: d.price?.currency ?? lastCurrency, estimated: d.price?.estimated ?? false } });
+    up({ price: v === '' ? null : { amount: Number(v), currency: d.price?.currency ?? pickedCur ?? lastCurrency, estimated: d.price?.estimated ?? false } });
   }
   function setDate(v: DateRange | null) {
     up({ date: v });
@@ -125,7 +140,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
     ? `~${fmt(cost.amount, cost.currency)} · bundle of ${cost.bundleSize}`
     : d.price
       ? [`${d.price.estimated ? '~' : ''}${fmt(d.price.amount, d.price.currency)}`, fmtDate(d.date)].filter(Boolean).join(' · ')
-      : 'skip if you don’t know';
+      : '';
 
   if (retake)
     return (
@@ -148,18 +163,13 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
   return (
     <Sheet
       title={exists && !isUnsorted(item) ? d.name || autoName || 'Item' : 'New item'}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
           {exists && (
             <button
               className="btn danger small"
-              onClick={async () => {
-                if (confirm('Delete this item and its photo?')) {
-                  await remove('items', d.id);
-                  onClose();
-                }
-              }}
+              onClick={remove1}
             >
               Delete
             </button>
@@ -225,7 +235,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
       </div>
 
       <div className="qa-label">Series</div>
-      <input value={d.series} list="dl-series" placeholder="Type or pick…" onChange={(e) => up({ series: e.target.value })} />
+      <input value={d.series} list="dl-series" onChange={(e) => up({ series: e.target.value })} />
       {recentSeries.length > 0 && (
         <div className="chips recent">
           <Chips options={recentSeries} value={d.series} onPick={(v) => up({ series: v })} />
@@ -235,7 +245,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
       <div className="qa-label">
         Character <span className="muted">optional</span>
       </div>
-      <input value={d.character} list="dl-char" placeholder="Who is on it?" onChange={(e) => up({ character: e.target.value })} />
+      <input value={d.character} list="dl-char" onChange={(e) => up({ character: e.target.value })} />
       {recentChars.length > 0 && (
         <div className="chips recent">
           <Chips options={recentChars} value={d.character} onPick={(v) => up({ character: v })} />
@@ -250,7 +260,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
       <Fold title="Price" summary={priceSummary} filled={!!(d.price || d.bundleId)} open={open === 'price'} onToggle={() => setOpen(open === 'price' ? null : 'price')}>
         {d.bundleId && cost ? (
           <div className="note">
-            <strong>~{fmt(cost.amount, cost.currency)}</strong> suggested average (bundle of {cost.bundleSize}). Not a fixed price.
+            <strong>~{fmt(cost.amount, cost.currency)}</strong> · bundle of {cost.bundleSize}
             <div className="row top-gap">
               <label className="row grow">
                 <span className="muted">Weight</span>
@@ -269,7 +279,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
             <span className="qa-label">I paid</span>
             <div className="row">
               <input className="grow amount" type="number" inputMode="decimal" min="0" step="any" placeholder="0" aria-label="Amount paid" value={d.price?.amount ?? ''} onChange={(e) => setAmount(e.target.value)} />
-              <CurrencySelect value={d.price?.currency ?? lastCurrency} onChange={(c) => up({ price: { amount: d.price?.amount ?? 0, estimated: d.price?.estimated ?? false, currency: c } })} />
+              <CurrencySelect value={d.price?.currency ?? pickedCur ?? lastCurrency} onChange={(c) => (d.price ? up({ price: { ...d.price, currency: c } }) : setPickedCur(c))} />
             </div>
             <div className="chips top-gap">
               <button type="button" className={`chip ${d.price && !d.price.estimated ? 'on' : ''}`} disabled={!d.price} onClick={() => d.price && up({ price: { ...d.price, estimated: false } })}>
@@ -301,7 +311,6 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
                   <span className="muted">to</span>
                   <input type="date" aria-label="To" value={d.date?.to ?? ''} min={d.date?.from} onChange={(e) => d.date && e.target.value && setDate({ from: d.date.from, to: e.target.value })} />
                 </div>
-                <span className="hint">Somewhere in this range. Totals use the average exchange rate over it.</span>
               </>
             )}
 
@@ -317,16 +326,14 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
                   ))}
                 </select>
               </>
-            ) : (
-              <p className="hint top-gap">Bought with other things? Select them in Items, then Bundle.</p>
-            )}
+            ) : null}
           </>
         )}
       </Fold>
 
       <Fold
         title="Where I got it"
-        summary={[d.place, d.source, d.country].filter(Boolean).join(' · ') || 'shop, source, country'}
+        summary={[d.place, d.source, d.country].filter(Boolean).join(' · ') }
         filled={!!(d.place || d.source || d.country)}
         open={open === 'where'}
         onToggle={() => setOpen(open === 'where' ? null : 'where')}
@@ -339,11 +346,11 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
               + other
             </button>
           ) : (
-            <input className="chip-input" autoFocus placeholder="How you got it" aria-label="Source" value={d.source} onChange={(e) => up({ source: e.target.value })} />
+            <input className="chip-input" autoFocus aria-label="Source" value={d.source} onChange={(e) => up({ source: e.target.value })} />
           )}
         </div>
         <span className="qa-label">Shop / platform</span>
-        <input value={d.place} list="dl-place" placeholder="e.g. Mercari, Animate Ikebukuro" onChange={(e) => up({ place: e.target.value })} />
+        <input value={d.place} list="dl-place" onChange={(e) => up({ place: e.target.value })} />
         {places.length > 0 && (
           <div className="chips recent">
             <Chips options={places} value={d.place} onPick={(v) => up({ place: v })} />
@@ -358,15 +365,15 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
 
       <Fold
         title="More"
-        summary={[d.name && `“${d.name}”`, d.pokemon, d.notes && 'notes'].filter(Boolean).join(' · ') || 'name, Pokémon, notes'}
+        summary={[d.name && `“${d.name}”`, d.pokemon, d.notes && 'notes'].filter(Boolean).join(' · ') }
         filled={!!(d.name || d.pokemon || d.notes)}
         open={open === 'more'}
         onToggle={() => setOpen(open === 'more' ? null : 'more')}
       >
         <span className="qa-label">Name</span>
-        <input value={d.name} placeholder={autoName ? `Automatic: ${autoName}` : 'e.g. Birthday badge 2024'} onChange={(e) => up({ name: e.target.value })} />
+        <input value={d.name} placeholder={autoName} onChange={(e) => up({ name: e.target.value })} />
         <span className="qa-label">Pokémon</span>
-        <input value={d.pokemon} list="dl-poke" placeholder="Shows in Rotom Phone Dex too" onChange={(e) => up({ pokemon: e.target.value })} />
+        <input value={d.pokemon} list="dl-poke" onChange={(e) => up({ pokemon: e.target.value })} />
         <span className="qa-label">Notes</span>
         <textarea rows={3} value={d.notes} onChange={(e) => up({ notes: e.target.value })} />
       </Fold>

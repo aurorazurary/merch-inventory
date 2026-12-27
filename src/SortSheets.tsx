@@ -3,7 +3,7 @@ import { confirmSuggestions, discardSuggestion, exportSortBatch, importSortResul
 import { useStore } from './store';
 import { syncNow, useCloud } from './cloud';
 import type { Item, Suggestion } from './types';
-import { Help, Photo, Sheet, typeColor } from './ui';
+import { Photo, Sheet, typeColor } from './ui';
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -48,10 +48,6 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
 
   return (
     <Sheet title="Sort with AI" onClose={onClose}>
-      <Help id="sort">
-        Lay a batch of goods out together and take one photo. The sorting model finds each item, cuts it out and suggests its type, series and character.
-        You then check everything at once in the review grid.
-      </Help>
 
       <ol className="steps">
         <li>
@@ -75,7 +71,6 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
         <li>
           <b>Sort</b> on your laptop, in the app's folder:
           <pre className="cmd">python tools/sort_with_soclaas.py merch-sort-batch-….json</pre>
-          <span className="hint">It needs SOCLAAS_API_KEY set (or --env path/to/.env). It writes a merch-sort-results-….json file.</span>
         </li>
         <li>
           <b>Import</b> the results file, then review.
@@ -179,10 +174,6 @@ export function ReviewSheet({ onClose }: { onClose: () => void }) {
         <p className="muted pad">Nothing waiting for review.</p>
       ) : (
         <>
-          <Help id="review">
-            Ticked cards are the ones the model was sure about. Fix anything wrong right on the card, tick the rest you agree with, then confirm them all at
-            once. Discard sends an item back to unsorted.
-          </Help>
           <div className="row wrap bulk">
             <input placeholder="Series for all ticked" aria-label="Series for all ticked" list="rv-series" value={series} onChange={(e) => setSeries(e.target.value)} />
             <button

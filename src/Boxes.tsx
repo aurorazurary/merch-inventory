@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { containerPath, descendants } from './money';
-import { put, useStore } from './store';
+import { putMany, useStore } from './store';
 import type { Container, Item } from './types';
-import { Photo, Sheet, typeColor } from './ui';
+import { Photo, Sheet, toast, typeColor } from './ui';
 
 export type Lid = 'closed' | 'peek' | 'open' | 'shut';
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -152,7 +152,9 @@ export async function dropInto(items: Item[], boxId: string | null, setLid: (l: 
   setDropping(true); // a little hop, then the items fall in through the top
   await wait(fast ? 0 : 640);
   setLid('shut'); // flaps fold back, the box gives a small thud
-  for (const i of items) if ((i.containerId ?? null) !== boxId) await put('items', { ...i, containerId: boxId });
+  const moving = items.filter((i) => (i.containerId ?? null) !== boxId);
+  await putMany('items', moving.map((i) => ({ ...i, containerId: boxId })));
+  if (moving.length) toast(`Moved ${moving.length}`, () => putMany('items', moving)); // Undo puts each back where it was
   await wait(fast ? 0 : 450);
 }
 

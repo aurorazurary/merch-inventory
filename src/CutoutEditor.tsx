@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subjectMask, trimToContent } from './cutout';
-import { Help, Sheet } from './ui';
+import { Sheet } from './ui';
 
 type Tool = 'erase' | 'restore';
 
@@ -117,10 +117,6 @@ export function CutoutEditor({ file, onSave, onClose }: { file: Blob; onSave: (p
         </button>
       }
     >
-      <Help id="cutout">
-        "Keep main object" finds the main thing in your picture and removes the rest. If it misses a bit, paint with Erase or Restore to fix it. Your picture
-        stays on this device.
-      </Help>
       <div className="row wrap">
         <button className="btn primary" onClick={smart} disabled={!ready || busy}>
           {busy ? 'Working…' : 'Keep main object'}

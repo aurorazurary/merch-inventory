@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fmt, getRate, itemCost, type Cost } from './money';
 import { useStore } from './store';
 import type { Item } from './types';
-import { Help, Mascot, typeColor } from './ui';
+import { Mascot, typeColor } from './ui';
 
 interface Row {
   item: Item;
@@ -51,17 +51,12 @@ export function MoneyView() {
   const paid = new Map<string, number>();
   for (const r of rows) paid.set(r.cost.currency, (paid.get(r.cost.currency) ?? 0) + r.cost.amount);
   const typeName = (id: string | null) => s.types.find((t) => t.id === id)?.name ?? '';
-  const pct = (x: number) => (total ? Math.round((x / total) * 100) : 0);
 
   return (
     <div className="view">
       <header className="view-head">
         <h1>What I've spent</h1>
       </header>
-      <Help id="money">
-        Each price stays in the currency you paid in. The total converts every item at the exchange rate on the day you bought it (or the average over the
-        range, if you weren't sure).
-      </Help>
 
       <div className="card total">
         <div className="row">
@@ -76,15 +71,15 @@ export function MoneyView() {
         </div>
         {est > 0 && (
           <div className="flag-line">
-            <span className="dot" /> {fmt(est, cur)} ({pct(est)}%) is estimated or a bundle average
+            <span className="dot" /> ~{fmt(est, cur)} estimated
           </div>
         )}
         {approx > 0 && (
           <div className="flag-line">
-            <span className="dot" /> {fmt(approx, cur)} ({pct(approx)}%) uses an approximate rate (date range or no date)
+            <span className="dot" /> ~{fmt(approx, cur)} approx. rate
           </div>
         )}
-        {failed.length > 0 && <div className="flag-line">{failed.length} item(s) couldn't be converted (offline, or no rate for that currency) and are left out.</div>}
+        {failed.length > 0 && <div className="flag-line">{failed.length} not converted</div>}
       </div>
 
       {rows.length > 0 && (

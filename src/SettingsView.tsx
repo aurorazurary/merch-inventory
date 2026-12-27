@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { CutoutEditor } from './CutoutEditor';
 import { deletePhoto, exportBackup, getState, importBackup, put, remove, savePhotoRaw, saveSettings, uid, useStore } from './store';
 import type { Look } from './types';
-import { CurrencySelect, Field, Help, typeColor, usePhotoUrl, Tag } from './ui';
+import { CurrencySelect, Field, typeColor, usePhotoUrl, Tag } from './ui';
 
 const PATTERNS: [Look['pattern'], string][] = [
   ['dots', 'Dots'],
@@ -42,10 +42,6 @@ function LookSection() {
   return (
     <section>
       <h3>Look</h3>
-      <Help id="look">
-        Choose what sits behind everything: the dots, plain paper, or your own pictures repeated as a pattern. When you add a picture you can keep just the
-        main object in it. Any picture can also replace the little box mascot.
-      </Help>
       <div className="field">
         <span className="field-label">Background</span>
         <div className="seg">
@@ -88,7 +84,6 @@ function LookSection() {
           </label>
         </>
       )}
-      {look.pattern === 'stickers' && look.stickers.length === 0 && <p className="muted">Add a picture to use it as the background pattern.</p>}
 
       {picked && (
         <CutoutEditor

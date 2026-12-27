@@ -119,18 +119,20 @@ async function applyResult(item: Item, objects: ResultObject[] | undefined, mode
     let photoId = item.photoId;
     if (photoId && objs[0].turn && objs[0].turn % 360) {
       const blob = await crop(photoId, [0, 0, 1, 1], objs[0].turn, 0);
-      if (blob) photoId = await savePhoto(blob);
+      if (blob) photoId = await savePhoto(blob, `${photoId}-t${objs[0].turn % 360}`);
     }
     await put('items', { ...item, photoId, sortResult: null, suggestion: suggestion(objs[0], model) });
     return;
   }
   // Several items in one photo: one new item per thing found, each with its own cut-out photo.
+  // Ids come from the group photo, so if the phone and the laptop both apply the same result they make the same
+  // items instead of two copies of each.
   let made = 0;
-  for (const o of objs) {
+  for (const [n, o] of objs.entries()) {
     const blob = await crop(item.photoId, o.box, o.turn);
     if (!blob) continue;
-    const photoId = await savePhoto(blob);
-    await put('items', newItem({ photoId, containerId: item.containerId, notes: item.notes, suggestion: suggestion(o, model) }));
+    const photoId = await savePhoto(blob, `${item.photoId}-c${n}`);
+    await put('items', newItem({ id: `${item.id}-c${n}`, photoId, containerId: item.containerId, notes: item.notes, suggestion: suggestion(o, model) }));
     made++;
   }
   if (made) {

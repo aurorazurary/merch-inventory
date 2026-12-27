@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { containerPath } from './money';
 import { photoUrl, saveSettings, useStore } from './store';
 import { CURRENCIES, type DateRange } from './types';
@@ -48,19 +48,47 @@ export function Mascot() {
   );
 }
 
+/** Photos load only when they come near the screen, so a long list doesn't read every picture at once. */
+const nearCbs = new WeakMap<Element, () => void>();
+const nearIO =
+  typeof IntersectionObserver !== 'undefined'
+    ? new IntersectionObserver(
+        (es) =>
+          es.forEach((e) => {
+            if (!e.isIntersecting) return;
+            nearCbs.get(e.target)?.();
+            nearCbs.delete(e.target);
+            nearIO!.unobserve(e.target);
+          }),
+        { rootMargin: '800px 0px' },
+      )
+    : null;
+
 export function Photo({ id, className = '', tint }: { id: string | null; className?: string; tint?: string }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [near, setNear] = useState(!nearIO);
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const e = el.current;
+    if (near || !e || !nearIO) return;
+    nearCbs.set(e, () => setNear(true));
+    nearIO.observe(e);
+    return () => {
+      nearIO.unobserve(e);
+      nearCbs.delete(e);
+    };
+  }, [near]);
   useEffect(() => {
     let on = true;
     setUrl(null);
-    if (id) photoUrl(id).then((u) => on && setUrl(u));
+    if (id && near) photoUrl(id).then((u) => on && setUrl(u));
     return () => {
       on = false;
     };
-  }, [id]);
-  if (url) return <img className={`photo ${className}`} src={url} alt="" />;
+  }, [id, near]);
+  if (url) return <img className={`photo ${className}`} src={url} alt="" decoding="async" />;
   return (
-    <div className={`photo ph ${className}`} aria-hidden style={tint ? ({ '--ph': tint } as React.CSSProperties) : undefined}>
+    <div ref={el} className={`photo ph ${className}`} aria-hidden style={tint ? ({ '--ph': tint } as React.CSSProperties) : undefined}>
       <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
         <path d="M4 8.5 12 5l8 3.5v7L12 19l-8-3.5z" />
         <path d="M4 8.5 12 12l8-3.5M12 12v7" />
@@ -69,13 +97,58 @@ export function Photo({ id, className = '', tint }: { id: string | null; classNa
   );
 }
 
+/**
+ * Android Back and Escape close the top sheet. While any sheet is open there is one extra history entry, so Back
+ * closes the sheet instead of leaving the app.
+ */
+const backStack: { current: () => void }[] = [];
+let backEntry = false;
+function syncBackEntry() {
+  setTimeout(() => {
+    if (backStack.length && !backEntry) {
+      history.pushState({ sheet: 1 }, '');
+      backEntry = true;
+    } else if (!backStack.length && backEntry) {
+      backEntry = false;
+      history.back();
+    }
+  }, 0);
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    if (!backEntry) return;
+    backEntry = false;
+    if (askState) askState.done(false);
+    else backStack[backStack.length - 1]?.current();
+    syncBackEntry(); // still open (e.g. "Discard changes?" said no): keep Back working
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (askState) askState.done(false);
+    else backStack[backStack.length - 1]?.current();
+  });
+}
+export function useBack(onBack: () => void) {
+  const ref = useRef(onBack);
+  ref.current = onBack;
+  useEffect(() => {
+    backStack.push(ref);
+    syncBackEntry();
+    return () => {
+      backStack.splice(backStack.indexOf(ref), 1);
+      syncBackEntry();
+    };
+  }, []);
+}
+
 export function Sheet(p: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  useBack(p.onClose);
   return (
     <div className="sheet-back" onClick={p.onClose}>
-      <div className={`sheet ${p.wide ? 'wide' : ''}`} role="dialog" aria-label={p.title} onClick={(e) => e.stopPropagation()}>
+      <div className={`sheet ${p.wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={p.title} onClick={(e) => e.stopPropagation()}>
         <header className="sheet-head">
           <h2>{p.title}</h2>
-          <button className="btn ghost" onClick={p.onClose}>
+          <button className="btn" onClick={p.onClose}>
             Close
           </button>
         </header>
@@ -86,39 +159,79 @@ export function Sheet(p: { title: string; onClose: () => void; children: ReactNo
   );
 }
 
-/** Help text shows once with "Got it", then lives behind an (i). */
-export function Help({ id, children }: { id: string; children: ReactNode }) {
-  const { settings } = useStore();
-  const [open, setOpen] = useState(false);
-  const seen = settings.helpSeen[id];
-  if (seen && !open)
-    return (
-      <button className="info" aria-label="Show help" onClick={() => setOpen(true)}>
-        i
-      </button>
-    );
+// ---------- "Delete?" and Undo: only for things that could lose data ----------
+type AskState = { text: string; yes: string; done: (ok: boolean) => void };
+type ToastState = { text: string; undo?: () => void };
+let askState: AskState | null = null;
+let toastState: ToastState | null = null;
+let overlayV = 0;
+const overlaySubs = new Set<() => void>();
+const emitOverlay = () => {
+  overlayV++;
+  overlaySubs.forEach((f) => f());
+};
+/** A small in-app "Delete?" with the button named after what it does. */
+export function ask(text: string, yes = 'Delete'): Promise<boolean> {
+  askState?.done(false);
+  return new Promise((res) => {
+    askState = { text, yes, done: (ok) => { askState = null; emitOverlay(); res(ok); } };
+    emitOverlay();
+  });
+}
+let toastTimer: number | undefined;
+/** A short note at the bottom, with Undo, after something big happened in one tap. */
+export function toast(text: string, undo?: () => void) {
+  clearTimeout(toastTimer);
+  toastState = { text, undo };
+  emitOverlay();
+  toastTimer = window.setTimeout(() => {
+    toastState = null;
+    emitOverlay();
+  }, 6000);
+}
+export function Overlays() {
+  useSyncExternalStore((f) => (overlaySubs.add(f), () => overlaySubs.delete(f)), () => overlayV);
+  const a = askState;
+  const t = toastState;
   return (
-    <div className="help">
-      <div>{children}</div>
-      <button
-        className="btn small"
-        onClick={() => {
-          setOpen(false);
-          if (!seen) saveSettings({ helpSeen: { ...settings.helpSeen, [id]: true } });
-        }}
-      >
-        Got it
-      </button>
-    </div>
+    <>
+      {t && (
+        <div className="toast" role="status">
+          <span>{t.text}</span>
+          {t.undo && (
+            <button
+              className="btn"
+              onClick={() => {
+                t.undo!();
+                toastState = null;
+                emitOverlay();
+              }}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+      {a && (
+        <div className="sheet-back ask-back" onClick={() => a.done(false)}>
+          <div className="ask" role="alertdialog" aria-modal="true" aria-label={a.text} onClick={(e) => e.stopPropagation()}>
+            <p>{a.text}</p>
+            <div className="row">
+              <button className="btn" onClick={() => a.done(false)}>Cancel</button>
+              <button className="btn primary danger" autoFocus onClick={() => a.done(true)}>{a.yes}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="field">
       <span className="field-label">{label}</span>
       {children}
-      {hint && <span className="hint">{hint}</span>}
     </label>
   );
 }
@@ -131,7 +244,7 @@ export function ContainerSelect(p: { value: string | null; onChange: (v: string 
     .sort((a, b) => a.path.localeCompare(b.path));
   return (
     <select value={p.value ?? ''} onChange={(e) => p.onChange(e.target.value || null)}>
-      <option value="">{p.rootLabel ?? 'Not in a container yet'}</option>
+      <option value="">{p.rootLabel ?? 'No box'}</option>
       {opts.map((o) => (
         <option key={o.id} value={o.id}>
           {o.path}
@@ -176,7 +289,6 @@ export function DateField({ value, onChange }: { value: DateRange | null; onChan
           <input type="date" aria-label="To" value={to} min={from} onChange={(e) => from && e.target.value && onChange({ from, to: e.target.value })} />
         </div>
       )}
-      {range && <span className="hint">Totals use the average exchange rate over this range and are marked approximate.</span>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { newItem, put, remove, savePhoto } from './store';
-import { ContainerSelect } from './ui';
+import { ContainerSelect, useBack } from './ui';
 
 /**
  * In-app camera. Frames are read straight from the camera stream into the app's own
@@ -14,6 +14,7 @@ export function Camera({ containerId, onDone }: { containerId: string | null; on
   const ids = shots.map((x) => x.id);
   const [target, setTarget] = useState(containerId);
   const [flash, setFlash] = useState(false);
+  useBack(() => onDone(ids));
 
   useEffect(() => {
     let stream: MediaStream | undefined;
@@ -71,8 +72,8 @@ export function Camera({ containerId, onDone }: { containerId: string | null; on
   return (
     <div className="camera">
       <div className="camera-top">
-        <span className="camera-label">Goes into</span>
-        <ContainerSelect value={target} onChange={setTarget} rootLabel="No container yet" />
+        <span className="camera-label">Box</span>
+        <ContainerSelect value={target} onChange={setTarget} rootLabel="No box" />
       </div>
       <div className="camera-view">
         {err ? <p className="camera-err">{err}</p> : <video ref={video} playsInline muted />}

@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { SUPABASE_KEY, SUPABASE_URL } from './cloud-config';
 import { applyCloudResults } from './sorting';
 import {
-  allRecords, deletePhoto, getPhotoBlob, getRecord, hasPhoto, kvGet, kvSet, load, putPhotoBlob, putRaw, setOnLocalChange, TABLES, type Table,
+  allRecords, clearDirty, getPhotoBlob, getRecord, hasPhoto, kvGet, kvSet, load, purgeDeletedPhotos, putPhotoBlob, putRaw, setOnLocalChange, TABLES, takeDirty, type Table,
 } from './store';
 
 export const cloudEnabled = !!(SUPABASE_URL && SUPABASE_KEY);
@@ -52,7 +52,9 @@ export async function signOut() {
   // Another account may sign in on this device next: start its sync from scratch.
   await kvSet('sync:pulledAt', null);
   await kvSet('sync:pushedAt', 0);
+  await kvSet('sync:inited', false);
   await kvSet('sync:uploaded', []);
+  await kvSet('sync:missing', []);
 }
 
 // ---------- sync ----------
@@ -113,45 +115,58 @@ async function pull() {
         else delete rec.deletedAt;
         await putRaw(tbl, rec);
         changed = true;
-        if (row.deleted && rec.photoId) await deletePhoto(rec.photoId);
-        else if (rec.photoId && !(await hasPhoto(rec.photoId))) needPhotos.add(rec.photoId);
+        // deleted elsewhere: the photo stays a week (purgeDeletedPhotos), in case it's undone or edited back to life
+        if (!row.deleted && rec.photoId && !(await hasPhoto(rec.photoId))) needPhotos.add(rec.photoId);
       }
       if (!newest || row.synced_at > newest) newest = row.synced_at;
     }
     if (data.length < PAGE) break;
   }
-  for (const id of needPhotos) {
-    const { data, error } = await sb!.storage.from('photos').download(photoPath(id));
-    if (!error && data) await putPhotoBlob(id, data);
-  }
+  // Photos that failed to download before are tried again every sync, a few at a time.
+  const missing = new Set([...((await kvGet<string[]>('sync:missing')) ?? []), ...needPhotos]);
+  const ids = [...missing];
+  for (let i = 0; i < ids.length; i += 4)
+    await Promise.all(
+      ids.slice(i, i + 4).map(async (id) => {
+        if (await hasPhoto(id)) return missing.delete(id);
+        const { data, error } = await sb!.storage.from('photos').download(photoPath(id));
+        if (!error && data) {
+          await putPhotoBlob(id, data);
+          missing.delete(id);
+          changed = true;
+        }
+      }),
+    );
+  await kvSet('sync:missing', [...missing]);
   if (newest) await kvSet('sync:pulledAt', newest);
   if (changed) await load();
 }
 
+/**
+ * Sends what was edited on this device: the "dirty" list kept by the store, not a time comparison, so a phone and a
+ * laptop with clocks that disagree can't make edits get skipped. The very first sync after signing in sends everything.
+ */
 async function push() {
-  const pushedAt = (await kvGet<number>('sync:pushedAt')) ?? 0;
+  const first = !(await kvGet<boolean>('sync:inited'));
   const uploaded = new Set((await kvGet<string[]>('sync:uploaded')) ?? []);
+  const keys = first ? null : new Set(await takeDirty());
   const rows: { tbl: Table; id: string; data: object; updated_at: number; deleted: boolean }[] = [];
-  let newest = pushedAt;
+  const sent: string[] = [];
   for (const tbl of TABLES) {
     for (const rec of await allRecords(tbl)) {
-      if (rec.updatedAt <= pushedAt) continue;
+      const key = `${tbl}|${rec.id}`;
+      if (keys && !keys.has(key)) continue;
       const photoId = (rec as { photoId?: string | null }).photoId;
-      if (photoId) {
-        if (rec.deletedAt) {
-          await sb!.storage.from('photos').remove([photoPath(photoId)]);
-          uploaded.delete(photoId);
-        } else if (!uploaded.has(photoId)) {
-          const blob = await getPhotoBlob(photoId);
-          if (blob) {
-            const { error } = await sb!.storage.from('photos').upload(photoPath(photoId), blob, { upsert: true, contentType: blob.type || 'image/jpeg' });
-            if (error) throw new Error(error.message);
-          }
+      if (photoId && !rec.deletedAt && !uploaded.has(photoId)) {
+        const blob = await getPhotoBlob(photoId);
+        if (blob) {
+          const { error } = await sb!.storage.from('photos').upload(photoPath(photoId), blob, { upsert: true, contentType: blob.type || 'image/jpeg' });
+          if (error) throw new Error(error.message);
           uploaded.add(photoId);
         }
       }
       rows.push({ tbl, id: rec.id, data: rec, updated_at: rec.updatedAt, deleted: !!rec.deletedAt });
-      newest = Math.max(newest, rec.updatedAt);
+      sent.push(key);
     }
   }
   for (let i = 0; i < rows.length; i += 200) {
@@ -159,7 +174,13 @@ async function push() {
     if (error) throw new Error(error.message);
   }
   await kvSet('sync:uploaded', [...uploaded]);
-  await kvSet('sync:pushedAt', newest);
+  // only clear what was sent unchanged; anything edited again meanwhile stays on the list
+  const now = new Map<string, number>((await Promise.all(TABLES.map(async (t) => (await allRecords(t)).map((r) => [`${t}|${r.id}`, r.updatedAt] as const)))).flat());
+  await clearDirty(sent.filter((k, n) => now.get(k) === rows[n].updated_at));
+  if (first) await kvSet('sync:inited', true);
+  // photos of things deleted over a week ago go from the cloud too
+  const gone = await purgeDeletedPhotos();
+  if (gone.length) await sb!.storage.from('photos').remove(gone.map(photoPath));
 }
 
 // ---------- when to sync ----------

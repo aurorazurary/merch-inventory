@@ -9,8 +9,9 @@ import { useApplyLook } from './look';
 import { MoneyView } from './MoneyView';
 import { SettingsView } from './SettingsView';
 import { ReviewSheet, SortSheet } from './SortSheets';
-import { getState, load, newItem, useStore } from './store';
+import { getState, keepData, load, newItem, useStore } from './store';
 import type { Item } from './types';
+import { Overlays } from './ui';
 
 type Tab = 'items' | 'boxes' | 'money' | 'settings';
 const TABS: [Tab, string, string][] = [
@@ -35,6 +36,7 @@ export function App() {
   const [sorting, setSorting] = useState<'sort' | 'review' | null>(null);
 
   useEffect(() => {
+    keepData();
     load().then(startCloud);
   }, []);
   useApplyLook();
@@ -43,6 +45,7 @@ export function App() {
 
   if (camera)
     return (
+      <>
       <Camera
         containerId={camera.containerId}
         onDone={(ids) => {
@@ -51,6 +54,8 @@ export function App() {
           if (ids.length) setEditing(getState().items.find((i) => i.id === ids[0]) ?? null);
         }}
       />
+      <Overlays />
+      </>
     );
 
   return (
@@ -77,6 +82,7 @@ export function App() {
       {sorting === 'sort' && <SortSheet onClose={() => setSorting(null)} onReview={() => setSorting('review')} />}
       {sorting === 'review' && <ReviewSheet onClose={() => setSorting(null)} />}
       {bundle && <BundleSheet bundleId={bundle.id} itemIds={bundle.itemIds} onClose={() => setBundle(null)} />}
+      <Overlays />
     </div>
   );
 }

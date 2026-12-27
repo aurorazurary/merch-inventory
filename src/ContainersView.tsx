@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { BoxPick, BoxTile } from './Boxes';
 import { ItemCard } from './ItemsView';
 import { containerPath, descendants } from './money';
-import { deleteContainer, put, savePhoto, uid, useStore } from './store';
+import { deleteContainer, put, putMany, savePhoto, uid, useStore } from './store';
 import type { Container, Item } from './types';
-import { Field, Help, Photo, Sheet } from './ui';
+import { ask, Field, Photo, Sheet, toast } from './ui';
 
 export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => void; onCapture: (containerId: string | null) => void }) {
   const s = useStore();
@@ -16,8 +16,12 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
   const trail: Container[] = [];
   for (let c = cur; c && trail.length < 50; c = s.containers.find((x) => x.id === c!.parentId) ?? null) trail.unshift(c);
 
-  const children = s.containers.filter((c) => (c.parentId ?? null) === here && (here || !c.parentId || s.containers.some((x) => x.id === c.parentId) || true)).sort((a, b) => a.name.localeCompare(b.name));
-  const items = s.items.filter((i) => (i.containerId ?? null) === here);
+  // A box whose parent was deleted on another device shows at the top level instead of vanishing.
+  const known = new Set(s.containers.map((c) => c.id));
+  const placeOf = (id: string | null | undefined) => (id && known.has(id) ? id : null);
+  const children = s.containers.filter((c) => placeOf(c.parentId) === here).sort((a, b) => a.name.localeCompare(b.name));
+  const items = s.items.filter((i) => placeOf(i.containerId) === here);
+  const [adding, setAdding] = useState(false);
   const countIn = (id: string) => {
     const d = descendants(id, s.containers);
     return s.items.filter((i) => i.containerId && d.has(i.containerId)).length;
@@ -26,7 +30,7 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
   return (
     <div className="view">
       <header className="view-head">
-        <h1>{cur ? cur.name || 'Unnamed' : 'Where things are'}</h1>
+        <h1>{cur ? cur.name || 'Unnamed' : 'Boxes'}</h1>
         <span className="grow" />
         {cur && (
           <button className="btn small" onClick={() => setEdit(cur)}>
@@ -49,12 +53,6 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
         ))}
       </nav>
 
-      {!cur && (
-        <Help id="containers">
-          Add places and boxes, and put boxes inside places (Home › Shelf › Box 3). When you move, change where the box is once and everything inside follows.
-        </Help>
-      )}
-
       {cur && (cur.photoId || cur.notes) && (
         <div className="card box-hero">
           {cur.photoId && <Photo id={cur.photoId} />}
@@ -68,19 +66,24 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
         ))}
         <button type="button" className="box-tile add" onClick={() => setEdit({ id: uid(), name: '', parentId: here, photoId: null, notes: '', updatedAt: 0 })}>
           <span className="box-plus" aria-hidden>+</span>
-          <span className="box-name">{cur ? 'Box inside' : 'Place or box'}</span>
+          <span className="box-name">New box</span>
         </button>
       </div>
-      {cur && (
-        <button className="btn primary top-gap" onClick={() => onCapture(cur.id)}>
-          Photograph items into this
-        </button>
-      )}
-
-      <h3>{cur ? `Directly in here (${items.length})` : `Not in any container (${items.length})`}</h3>
-      {items.length === 0 ? (
-        <p className="muted">{cur ? 'Nothing directly in here.' : 'Everything has a place.'}</p>
-      ) : (
+      <div className="section-head">
+        <h3>{cur ? 'In here' : 'Not in a box'} <span className="count">{items.length}</span></h3>
+        <span className="grow" />
+        {cur && (
+          <>
+            <button className="btn small" onClick={() => setAdding(true)}>
+              Add items
+            </button>
+            <button className="btn small primary" onClick={() => onCapture(cur.id)}>
+              Photograph
+            </button>
+          </>
+        )}
+      </div>
+      {items.length === 0 ? null : (
         <div className="item-grid">
           {items.map((i) => (
             <ItemCard key={i.id} item={i} onClick={() => onEdit(i)} />
@@ -88,6 +91,7 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
         </div>
       )}
 
+      {adding && cur && <AddItemsSheet box={cur} onClose={() => setAdding(false)} />}
       {edit && <ContainerSheet c={edit} onClose={() => setEdit(null)} onDeleted={(parent) => setAt(parent)} />}
     </div>
   );
@@ -99,7 +103,7 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
   const exists = s.containers.some((x) => x.id === c.id);
   return (
     <Sheet
-      title={exists ? 'Edit container' : 'New container'}
+      title={exists ? 'Edit box' : 'New box'}
       onClose={onClose}
       footer={
         <>
@@ -107,7 +111,7 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
             <button
               className="btn danger"
               onClick={async () => {
-                if (!confirm('Delete this container? What is inside moves up one level; nothing inside is deleted.')) return;
+                if (!(await ask('Delete box?'))) return;
                 await deleteContainer(d.id);
                 onDeleted(c.parentId);
                 onClose();
@@ -123,7 +127,7 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
       }
     >
       <Field label="Name">
-        <input autoFocus value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="e.g. Hostel room, Blue box 3" />
+        <input autoFocus value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
       </Field>
       <Field label="Inside">
         <BoxPick value={d.parentId} onChange={(v) => setD({ ...d, parentId: v })} exclude={descendants(d.id, s.containers)} noneLabel="Top level" />
@@ -146,6 +150,54 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
       <Field label="Notes">
         <textarea rows={2} value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} />
       </Field>
+    </Sheet>
+  );
+}
+
+/** Pick items that are already recorded and put them in this box. */
+function AddItemsSheet({ box, onClose }: { box: Container; onClose: () => void }) {
+  const s = useStore();
+  const [q, setQ] = useState('');
+  const [pick, setPick] = useState<Set<string>>(new Set());
+  const needle = q.trim().toLowerCase();
+  const list = s.items
+    .filter((i) => i.containerId !== box.id)
+    .filter((i) => !needle || [i.name, i.series, i.character, i.notes].join(' ').toLowerCase().includes(needle))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  async function putIn() {
+    const moving = s.items.filter((i) => pick.has(i.id));
+    await putMany('items', moving.map((i) => ({ ...i, containerId: box.id })));
+    toast(`Moved ${moving.length}`, () => putMany('items', moving));
+    onClose();
+  }
+  return (
+    <Sheet
+      title={`Into ${box.name || 'box'}`}
+      wide
+      onClose={onClose}
+      footer={
+        <button className="btn primary grow" disabled={!pick.size} onClick={putIn}>
+          Put {pick.size || ''} in
+        </button>
+      }
+    >
+      <input type="search" placeholder="Search" aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="item-grid small top-gap">
+        {list.map((i) => (
+          <ItemCard
+            key={i.id}
+            item={i}
+            selected={pick.has(i.id)}
+            onClick={() =>
+              setPick((p) => {
+                const n = new Set(p);
+                n.has(i.id) ? n.delete(i.id) : n.add(i.id);
+                return n;
+              })
+            }
+          />
+        ))}
+      </div>
     </Sheet>
   );
 }
