@@ -59,7 +59,7 @@ interface ResultObject {
 interface ResultsFile {
   app: string;
   model?: string;
-  results: { id: string; objects: ResultObject[]; error?: string }[];
+  results: { id: string; turn?: number; objects: ResultObject[]; error?: string }[];
 }
 
 async function crop(photoId: string, box: ResultObject['box'], turn = 0, pad = 0.03): Promise<Blob | null> {
@@ -107,8 +107,13 @@ export interface ImportSummary {
 }
 
 /** Turns one photo's sorter output into a suggestion, or into one cut-out item per thing found. */
-async function applyResult(item: Item, objects: ResultObject[] | undefined, model: string, sum: ImportSummary) {
+async function applyResult(item: Item, objects: ResultObject[] | undefined, model: string, sum: ImportSummary, whole = 0) {
   const objs = (objects ?? []).filter((o) => o && Array.isArray(o.box));
+  // First the whole photo the right way up; the boxes and each item's own turn are for the turned photo.
+  if (item.photoId && objs.length && whole % 360) {
+    const blob = await crop(item.photoId, [0, 0, 1, 1], whole, 0);
+    if (blob) item = { ...item, photoId: await savePhoto(blob, `${item.photoId}-t${whole % 360}`) };
+  }
   if (!objs.length) {
     sum.nothing++;
     if (item.sortResult) await put('items', { ...item, sortResult: null });
@@ -152,7 +157,7 @@ export async function applyCloudResults(): Promise<ImportSummary> {
       await put('items', { ...item, sortResult: null });
       continue;
     }
-    await applyResult(item, r.objects, r.model, sum);
+    await applyResult(item, r.objects, r.model, sum, r.turn ?? 0);
   }
   return sum;
 }
@@ -173,7 +178,7 @@ export async function importSortResults(file: File): Promise<ImportSummary> {
       sum.failed++;
       continue;
     }
-    await applyResult(item, r.objects, model, sum);
+    await applyResult(item, r.objects, model, sum, r.turn ?? 0);
   }
   return sum;
 }

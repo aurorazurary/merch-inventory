@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BoxPick, BoxTile } from './Boxes';
-import { ItemCard } from './ItemsView';
+import { ItemCard, useGridZoom } from './ItemsView';
 import { containerPath, descendants } from './money';
 import { deleteContainer, put, putMany, savePhoto, uid, useStore } from './store';
 import type { Container, Item } from './types';
@@ -22,6 +22,7 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
   const children = s.containers.filter((c) => placeOf(c.parentId) === here).sort((a, b) => a.name.localeCompare(b.name));
   const items = s.items.filter((i) => placeOf(i.containerId) === here);
   const [adding, setAdding] = useState(false);
+  const zoom = useGridZoom(items.length ? (here ?? 'top') : null); // re-attached when you open another box
   const countIn = (id: string) => {
     const d = descendants(id, s.containers);
     return s.items.filter((i) => i.containerId && d.has(i.containerId)).length;
@@ -84,9 +85,9 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
         )}
       </div>
       {items.length === 0 ? null : (
-        <div className="item-grid">
+        <div ref={zoom.grid} className={zoom.className} style={zoom.style}>
           {items.map((i) => (
-            <ItemCard key={i.id} item={i} onClick={() => onEdit(i)} />
+            <ItemCard key={i.id} item={i} noWhere={!!cur} onClick={() => onEdit(i)} />
           ))}
         </div>
       )}

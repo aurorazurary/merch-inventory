@@ -49,7 +49,7 @@ function useLongPress(onLong?: (x: number, y: number) => void) {
   };
 }
 
-export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item; selected?: boolean; onClick: () => void; onLongPress?: (x: number, y: number) => void }) {
+export function ItemCard({ item, selected, onClick, onLongPress, noWhere }: { item: Item; selected?: boolean; onClick: () => void; onLongPress?: (x: number, y: number) => void; noWhere?: boolean }) {
   const s = useStore();
   const press = useLongPress(onLongPress);
   const cost = itemCost(item, s);
@@ -71,10 +71,77 @@ export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item;
             </span>
           )}
         </div>
-        {item.containerId && <div className="muted clip where">{containerPath(item.containerId, s.containers)}</div>}
+        {item.containerId && !noWhere && <div className="muted clip where">{containerPath(item.containerId, s.containers)}</div>}
       </div>
     </button>
   );
+}
+
+/** Pinch (or Ctrl + scroll) resizes a grid of item cards; the size is shared by every grid and remembered. */
+export function useGridZoom(ready: unknown, onPinchStart?: () => void) {
+  const grid = useRef<HTMLDivElement>(null);
+  const saved = useStore().settings.gridSize ?? 150;
+  const onPinch = useRef(onPinchStart);
+  onPinch.current = onPinchStart;
+  const [size, setSize] = useState(saved);
+  useEffect(() => setSize(saved), [saved]);
+  const clamp = (v: number) => Math.round(Math.min(280, Math.max(72, v)));
+  useEffect(() => {
+    const g = grid.current;
+    if (!g) return;
+    let pinch: { d: number; size: number } | null = null;
+    let latest = size;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      pinch = { d: dist(e.touches), size: latest };
+      pinching = true;
+      onPinch.current?.();
+    };
+    const moveT = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      latest = clamp(pinch.size * (dist(e.touches) / pinch.d));
+      setSize(latest);
+    };
+    const endT = (e: TouchEvent) => {
+      if (e.touches.length === 0) pinching = false;
+      if (pinch && e.touches.length < 2) {
+        pinch = null;
+        saveSettings({ gridSize: latest });
+      }
+    };
+    const stopGesture = (e: Event) => e.preventDefault(); // iOS: keep the page itself from zooming
+    let saveT: number | undefined;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      latest = clamp(latest * Math.exp(-e.deltaY / 300));
+      setSize(latest);
+      clearTimeout(saveT);
+      saveT = window.setTimeout(() => saveSettings({ gridSize: latest }), 400);
+    };
+    g.addEventListener('touchstart', start, { passive: true });
+    g.addEventListener('touchmove', moveT, { passive: false });
+    g.addEventListener('touchend', endT);
+    g.addEventListener('gesturestart', stopGesture);
+    g.addEventListener('gesturechange', stopGesture);
+    g.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      g.removeEventListener('touchstart', start);
+      g.removeEventListener('touchmove', moveT);
+      g.removeEventListener('touchend', endT);
+      g.removeEventListener('gesturestart', stopGesture);
+      g.removeEventListener('gesturechange', stopGesture);
+      g.removeEventListener('wheel', wheel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+  return {
+    grid,
+    className: `item-grid ${size < 96 ? 'tiny' : size < 124 ? 'small' : ''}`,
+    style: { '--card': `${size}px` } as React.CSSProperties,
+  };
 }
 
 /** Sorting runs from a laptop (the script, or Claude in a chat), so phones don't offer it. */
@@ -260,67 +327,15 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   }, []);
 
   // ---- pinch (or Ctrl + scroll on a laptop) makes the cards bigger or smaller ----
-  const grid = useRef<HTMLDivElement>(null);
-  const saved = s.settings.gridSize ?? 150;
-  const [size, setSize] = useState(saved);
-  useEffect(() => setSize(saved), [saved]);
-  const clamp = (v: number) => Math.round(Math.min(280, Math.max(72, v)));
-  useEffect(() => {
-    const g = grid.current;
-    if (!g) return;
-    let pinch: { d: number; size: number } | null = null;
-    let latest = size;
-    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const start = (e: TouchEvent) => {
-      if (e.touches.length !== 2) return;
-      pinch = { d: dist(e.touches), size: latest };
-      pinching = true;
-      const d = drag.current;
-      if (d && !d.box) {
-        drag.current = null;
-        clearTimeout(d.hold);
-        setSel(d.base.size ? new Set(d.base) : null);
-      }
-    };
-    const moveT = (e: TouchEvent) => {
-      if (!pinch || e.touches.length !== 2) return;
-      e.preventDefault();
-      latest = clamp(pinch.size * (dist(e.touches) / pinch.d));
-      setSize(latest);
-    };
-    const endT = (e: TouchEvent) => {
-      if (e.touches.length === 0) pinching = false;
-      if (pinch && e.touches.length < 2) {
-        pinch = null;
-        saveSettings({ gridSize: latest });
-      }
-    };
-    const stopGesture = (e: Event) => e.preventDefault(); // iOS: keep the page itself from zooming
-    let saveT: number | undefined;
-    const wheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      latest = clamp(latest * Math.exp(-e.deltaY / 300));
-      setSize(latest);
-      clearTimeout(saveT);
-      saveT = window.setTimeout(() => saveSettings({ gridSize: latest }), 400);
-    };
-    g.addEventListener('touchstart', start, { passive: true });
-    g.addEventListener('touchmove', moveT, { passive: false });
-    g.addEventListener('touchend', endT);
-    g.addEventListener('gesturestart', stopGesture);
-    g.addEventListener('gesturechange', stopGesture);
-    g.addEventListener('wheel', wheel, { passive: false });
-    return () => {
-      g.removeEventListener('touchstart', start);
-      g.removeEventListener('touchmove', moveT);
-      g.removeEventListener('touchend', endT);
-      g.removeEventListener('gesturestart', stopGesture);
-      g.removeEventListener('gesturechange', stopGesture);
-      g.removeEventListener('wheel', wheel);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown.length > 0]);
+  const zoom = useGridZoom(shown.length > 0, () => {
+    // a second finger landed: cancel any hold or sweep that had started
+    const d = drag.current;
+    if (d && !d.box) {
+      drag.current = null;
+      clearTimeout(d.hold);
+      setSel(d.base.size ? new Set(d.base) : null);
+    }
+  });
 
   return (
     <div className="view">
@@ -387,7 +402,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       ) : shown.length === 0 ? (
         <p className="muted pad">No items match.</p>
       ) : (
-        <div ref={grid} className={`item-grid ${size < 96 ? 'tiny' : size < 124 ? 'small' : ''}`} style={{ '--card': `${size}px` } as React.CSSProperties}>
+        <div ref={zoom.grid} className={zoom.className} style={zoom.style}>
           {shown.map((i) => (
             <ItemCard key={i.id} item={i} selected={sel?.has(i.id)} onClick={() => (sel ? toggle(i.id) : onEdit(i))} onLongPress={(x, y) => beginDrag(i.id, x, y, sel)} />
           ))}
