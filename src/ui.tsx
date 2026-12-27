@@ -288,30 +288,13 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export function ContainerSelect(p: { value: string | null; onChange: (v: string | null) => void; exclude?: Set<string>; rootLabel?: string }) {
   const { containers } = useStore();
-  const opts = containers
-    .filter((c) => !p.exclude?.has(c.id))
-    .map((c) => ({ id: c.id, path: containerPath(c.id, containers) }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-  return (
-    <select value={p.value ?? ''} onChange={(e) => p.onChange(e.target.value || null)}>
-      <option value="">{p.rootLabel ?? t('No box')}</option>
-      {opts.map((o) => (
-        <option key={o.id} value={o.id}>
-          {o.path}
-        </option>
-      ))}
-    </select>
-  );
+  const paths = new Map(containers.filter((c) => !p.exclude?.has(c.id)).map((c) => [c.id, containerPath(c.id, containers)]));
+  const ids = [...paths.keys()].sort((a, b) => paths.get(a)!.localeCompare(paths.get(b)!));
+  return <Pick label={t('Box')} empty={p.rootLabel ?? t('No box')} value={p.value ?? ''} options={ids} show={(id) => paths.get(id) ?? id} onChange={(v) => p.onChange(v || null)} />;
 }
 
 export function CurrencySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('Currency')}>
-      {CURRENCIES.map((c) => (
-        <option key={c}>{c}</option>
-      ))}
-    </select>
-  );
+  return <Pick label={t('Currency')} value={value} options={CURRENCIES} onChange={onChange} />;
 }
 
 /** Exact date, or a range when I'm not sure (e.g. "summer 2024"). */

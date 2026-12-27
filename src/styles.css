@@ -468,3 +468,10 @@ button.list-row { font-weight: 800; }
 
 /* ZCOOL KuaiLe has one weight; a fake bold smears it */
 :lang(zh-CN) :is(h1, h2, h3, .item-title, .qa-label.optional) { font-synthesis: none; }
+
+/* pickers inside dark camera bar, tight review cards and rows */
+.camera-top .pick { color: #dfeee9; border-color: #3d5752; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23dfeee9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5'/%3E%3C/svg%3E"); }
+.row > .pick { flex: none; }
+.review-type { display: block; }
+.review-type .pick { width: 100%; min-height: 38px; font-size: 14px; }
+.sheet { color: var(--text); }

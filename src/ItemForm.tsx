@@ -5,7 +5,7 @@ import { isUnsorted } from './sorting';
 import { getState, photoIdsOf, put, putMany, remove, removeMany, turnPhoto, uid, useStore } from './store';
 import { SOURCES, type DateRange, type Item } from './types';
 import { BoxPick } from './Boxes';
-import { ask, CurrencySelect, toast, Photo, Sheet, Tag, typeColor, useBack } from './ui';
+import { ask, CurrencySelect, Pick, toast, Photo, Sheet, Tag, typeColor, useBack } from './ui';
 import { t, typeLabel } from './i18n';
 
 /** Most-used first, then most recent, without blanks or repeats. */
@@ -352,14 +352,14 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
             {s.bundles.length > 0 ? (
               <>
                 <span className="qa-label">{t('Bought together with other things?')}</span>
-                <select value="" onChange={(e) => e.target.value && up({ bundleId: e.target.value, price: null })}>
-                  <option value="">{t('No, on its own')}</option>
-                  {s.bundles.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name || t('Bundle')} · {fmt(b.total, b.currency)}
-                    </option>
-                  ))}
-                </select>
+                <Pick
+                  label={t('Bundle')}
+                  empty={t('No, on its own')}
+                  value=""
+                  options={s.bundles.map((b) => b.id)}
+                  show={(id) => { const b = s.bundles.find((x) => x.id === id); return b ? `${b.name || t('Bundle')} · ${fmt(b.total, b.currency)}` : id; }}
+                  onChange={(v) => v && up({ bundleId: v, price: null })}
+                />
               </>
             ) : null}
           </>

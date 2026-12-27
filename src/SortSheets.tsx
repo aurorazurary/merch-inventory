@@ -3,8 +3,8 @@ import { confirmSuggestions, discardSuggestion, exportSortBatch, importSortResul
 import { useStore } from './store';
 import { syncNow, useCloud } from './cloud';
 import type { Item, Suggestion } from './types';
-import { Photo, Sheet, typeColor } from './ui';
-import { t } from './i18n';
+import { Photo, Pick, Sheet, typeColor } from './ui';
+import { t, typeLabel } from './i18n';
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -203,16 +203,19 @@ export function ReviewSheet({ onClose }: { onClose: () => void }) {
                   <button className="review-photo" onClick={() => toggle(i.id)} aria-pressed={picked.has(i.id)} aria-label={picked.has(i.id) ? 'Untick' : 'Tick'}>
                     <Photo small id={i.photoId} tint={color} />
                     <span className="tickbox" aria-hidden>{picked.has(i.id) ? '✓' : ''}</span>
-                    <span className={`tag conf ${unsure ? 'flag' : ''}`}>{unsure ? 'Check' : 'Sure'} {Math.round(g.confidence * 100)}%</span>
+                    <span className={`tag conf ${unsure ? 'flag' : ''}`}>{unsure ? t('Check') : t('Sure')} {Math.round(g.confidence * 100)}%</span>
                   </button>
                   <div className="review-fields">
-                    <select aria-label={t('Type')} value={known ? typeNames.find((t) => t.toLowerCase() === g.typeName.toLowerCase()) : g.typeName ? '__new' : ''} onChange={(e) => e.target.value !== '__new' && set(i, { typeName: e.target.value, newType: false })} style={{ background: color }}>
-                      <option value="">{t('Type not set')}</option>
-                      {typeNames.map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                      {!known && g.typeName && <option value="__new">New type: {g.typeName}</option>}
-                    </select>
+                    <span className="review-type" style={{ background: color }}>
+                      <Pick
+                        label={t('Type')}
+                        empty={t('Type not set')}
+                        value={known ? typeNames.find((x) => x.toLowerCase() === g.typeName.toLowerCase()) ?? '' : g.typeName ? '__new' : ''}
+                        options={[...typeNames, ...(!known && g.typeName ? ['__new'] : [])]}
+                        show={(x) => (x === '__new' ? `${t('New type')}: ${g.typeName}` : typeLabel(x))}
+                        onChange={(v) => v !== '__new' && set(i, { typeName: v, newType: false })}
+                      />
+                    </span>
                     <input aria-label={t('Series')} placeholder={t('Series')} list="rv-series" value={g.series} onChange={(e) => set(i, { series: e.target.value })} />
                     <input aria-label={t('Character')} placeholder={t('Character')} list="rv-char" value={g.character} onChange={(e) => set(i, { character: e.target.value })} />
                     <input aria-label={t('Name')} placeholder={t('Name')} value={g.name} onChange={(e) => set(i, { name: e.target.value })} />
