@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { containerPath } from './money';
-import { photoUrl, saveSettings, useStore } from './store';
+import { photoUrl, saveSettings, thumbUrl, useStore } from './store';
 import { CURRENCIES, type DateRange } from './types';
 
 const PASTEL = { pink: '#ffcfdc', sky: '#c4defc', butter: '#ffeeb0', lilac: '#ddd0fb', mint: '#c6fbdc', aqua: '#8be5d1' };
@@ -64,7 +64,7 @@ const nearIO =
       )
     : null;
 
-export function Photo({ id, className = '', tint }: { id: string | null; className?: string; tint?: string }) {
+export function Photo({ id, className = '', tint, small }: { id: string | null; className?: string; tint?: string; small?: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [near, setNear] = useState(!nearIO);
   const el = useRef<HTMLDivElement>(null);
@@ -81,11 +81,11 @@ export function Photo({ id, className = '', tint }: { id: string | null; classNa
   useEffect(() => {
     let on = true;
     setUrl(null);
-    if (id && near) photoUrl(id).then((u) => on && setUrl(u));
+    if (id && near) (small ? thumbUrl(id) : photoUrl(id)).then((u) => on && setUrl(u));
     return () => {
       on = false;
     };
-  }, [id, near]);
+  }, [id, near, small]);
   if (url) return <img className={`photo ${className}`} src={url} alt="" decoding="async" />;
   return (
     <div ref={el} className={`photo ph ${className}`} aria-hidden style={tint ? ({ '--ph': tint } as React.CSSProperties) : undefined}>

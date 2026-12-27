@@ -1,5 +1,6 @@
 import { openDB } from 'idb';
 import { useSyncExternalStore } from 'react';
+import { makeZip, readZip } from './zip';
 import type { Bundle, Container, GoodsType, Item, Settings, State } from './types';
 
 export type Table = 'items' | 'containers' | 'types' | 'bundles';
@@ -35,10 +36,17 @@ export async function clearDirty(keys: string[]) {
   await kvSet('sync:dirty', [...d]);
 }
 
-const dbp = openDB('merch-inventory', 1, {
-  upgrade(db) {
-    for (const t of [...TABLES, 'photos']) db.createObjectStore(t, { keyPath: 'id' });
-    db.createObjectStore('kv');
+const dbp = openDB('merch-inventory', 2, {
+  upgrade(db, old) {
+    if (old < 1) {
+      for (const t of [...TABLES, 'photos']) db.createObjectStore(t, { keyPath: 'id' });
+      db.createObjectStore('kv');
+    }
+    if (old < 2) db.createObjectStore('thumbs', { keyPath: 'id' }); // small copies for the grids, made on this device
+  },
+  // a newer version of the app opened in another tab: step aside so its upgrade isn't stuck
+  blocking() {
+    location.reload();
   },
 });
 
@@ -110,6 +118,28 @@ export async function load() {
   set({ ...next, ready: true });
 }
 
+const SKIP_FT = new Set(['id', 'updatedAt', 'deletedAt', 'ft', 'createdAt']);
+type Loose = Record<string, unknown> & { id: string; updatedAt: number; ft?: Record<string, number> };
+/**
+ * Two copies of the same record, edited on different devices: each field keeps whichever side changed it last.
+ * Fields neither side has a time for come from the newer copy.
+ */
+export function mergeRecords(a: Loose, b: Loose): Loose {
+  const newer = a.updatedAt >= b.updatedAt ? a : b;
+  const out: Loose = { ...newer };
+  const ft: Record<string, number> = {};
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (SKIP_FT.has(k)) continue;
+    const ta = a.ft?.[k] ?? 0;
+    const tb = b.ft?.[k] ?? 0;
+    if (ta > tb) out[k] = a[k];
+    else if (tb > ta) out[k] = b[k];
+    if (ta || tb) ft[k] = Math.max(ta, tb);
+  }
+  out.ft = ft;
+  return out;
+}
+
 export async function put<T extends Table>(table: T, rec: Rec[T]): Promise<Rec[T]> {
   return (await putMany(table, [rec]))[0];
 }
@@ -118,9 +148,17 @@ export async function put<T extends Table>(table: T, rec: Rec[T]): Promise<Rec[T
 export async function putMany<T extends Table>(table: T, recs: Rec[T][]): Promise<Rec[T][]> {
   if (!recs.length) return [];
   const now = Date.now();
+  const before = new Map((state[table] as Rec[T][]).map((r) => [r.id, r as unknown as Record<string, unknown>]));
   const saved = recs.map((r) => {
-    const x = { ...r, updatedAt: now } as Rec[T] & { deletedAt?: number };
+    const x = { ...r, updatedAt: now } as Rec[T] & { deletedAt?: number; ft?: Record<string, number> };
     delete x.deletedAt;
+    // remember when each field last changed, so edits made on two devices can be merged field by field
+    const prev = before.get(r.id);
+    if (prev) {
+      const ft = { ...((prev.ft as Record<string, number>) ?? {}) };
+      for (const [k, v] of Object.entries(x)) if (!SKIP_FT.has(k) && JSON.stringify(v) !== JSON.stringify(prev[k])) ft[k] = now;
+      x.ft = ft;
+    }
     return x as Rec[T];
   });
   const tx = (await dbp).transaction(table, 'readwrite');
@@ -199,6 +237,7 @@ export async function getPhotoBlob(id: string): Promise<Blob | null> {
 }
 export async function putPhotoBlob(id: string, blob: Blob) {
   await (await dbp).put('photos', { id, blob });
+  await dropThumb(id);
   urls.delete(id);
 }
 
@@ -270,9 +309,54 @@ export async function savePhotoRaw(blob: Blob): Promise<string> {
 }
 export async function deletePhoto(id: string) {
   await (await dbp).delete('photos', id);
+  await dropThumb(id);
   const u = await urls.get(id);
   if (u) URL.revokeObjectURL(u);
   urls.delete(id);
+}
+
+// ---------- thumbnails: grids show a ~400px copy, so 600 cards don't decode 600 full photos ----------
+const thumbUrls = new Map<string, Promise<string | null>>();
+async function dropThumb(id: string) {
+  await (await dbp).delete('thumbs', id);
+  const u = await thumbUrls.get(id);
+  if (u) URL.revokeObjectURL(u);
+  thumbUrls.delete(id);
+}
+async function makeThumb(blob: Blob, max = 400): Promise<Blob | null> {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    // cut-outs are PNGs with a see-through background: keep that
+    const type = blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    return await new Promise<Blob | null>((res) => c.toBlob(res, type, 0.8));
+  } catch {
+    return null;
+  }
+}
+export function thumbUrl(id: string): Promise<string | null> {
+  let p = thumbUrls.get(id);
+  if (!p) {
+    p = (async () => {
+      const db = await dbp;
+      const have = (await db.get('thumbs', id)) as { blob: Blob } | undefined;
+      if (have) return URL.createObjectURL(have.blob);
+      const full = (await db.get('photos', id)) as { blob: Blob } | undefined;
+      if (!full) return null;
+      const small = await makeThumb(full.blob);
+      if (!small) return photoUrl(id);
+      await db.put('thumbs', { id, blob: small });
+      return URL.createObjectURL(small);
+    })();
+    thumbUrls.set(id, p);
+    p.then((u) => u || thumbUrls.delete(id)); // not downloaded yet: try again next time
+  }
+  return p;
 }
 export function photoUrl(id: string): Promise<string | null> {
   let p = urls.get(id);
@@ -284,40 +368,56 @@ export function photoUrl(id: string): Promise<string | null> {
 }
 
 // ---------- backup ----------
-const toDataUrl = (b: Blob) =>
-  new Promise<string>((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result as string);
-    r.onerror = () => rej(r.error);
-    r.readAsDataURL(b);
-  });
 
+const extOf = (b: Blob) => (b.type === 'image/png' ? 'png' : b.type === 'image/webp' ? 'webp' : 'jpg');
+
+/** A zip: data.json with every record, plus each photo as its own file (opens with any unzip tool too). */
 export async function exportBackup(): Promise<Blob> {
   const db = await dbp;
-  const out: Record<string, unknown> = { app: 'merch-inventory', version: 1, exportedAt: new Date().toISOString(), settings: state.settings };
-  for (const t of TABLES) out[t] = await db.getAll(t);
-  const photos = (await db.getAll('photos')) as { id: string; blob: Blob }[];
-  out.photos = await Promise.all(photos.map(async (p) => ({ id: p.id, data: await toDataUrl(p.blob) })));
-  return new Blob([JSON.stringify(out)], { type: 'application/json' });
+  const data: Record<string, unknown> = { app: 'merch-inventory', version: 2, exportedAt: new Date().toISOString(), settings: state.settings };
+  for (const t of TABLES) data[t] = await db.getAll(t);
+  const files: { name: string; data: Blob }[] = [{ name: 'data.json', data: new Blob([JSON.stringify(data)], { type: 'application/json' }) }];
+  for (const key of (await db.getAllKeys('photos')) as string[]) {
+    const p = (await db.get('photos', key)) as { blob: Blob } | undefined;
+    if (p) files.push({ name: `photos/${key}.${extOf(p.blob)}`, data: p.blob });
+  }
+  return makeZip(files);
 }
 
-/** Merges a backup in: for each record the newer copy (by updatedAt) wins. */
+/**
+ * Brings a backup back. Anything missing here, deleted here, or newer in the backup is restored and synced again;
+ * nothing here gets deleted by it. Reads the zip backup and the older single-file backup.
+ */
 export async function importBackup(file: File): Promise<number> {
-  const data = JSON.parse(await file.text());
-  if (data.app !== 'merch-inventory') throw new Error('This is not a Merch Inventory backup file.');
   const db = await dbp;
+  let data: Record<string, unknown>;
+  const photos = new Map<string, Blob>();
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    const z = await readZip(file);
+    const json = z.get('data.json');
+    if (!json) throw new Error('This is not a Merch Inventory backup file.');
+    data = JSON.parse(await json.text());
+    for (const [name, blob] of z) {
+      const m = /^photos\/(.+)\.(png|jpg|webp)$/.exec(name);
+      if (m) photos.set(m[1], new Blob([blob], { type: m[2] === 'png' ? 'image/png' : m[2] === 'webp' ? 'image/webp' : 'image/jpeg' }));
+    }
+  } else {
+    data = JSON.parse(await file.text());
+    for (const p of (data.photos ?? []) as { id: string; data: string }[]) photos.set(p.id, await (await fetch(p.data)).blob());
+  }
+  if (data.app !== 'merch-inventory') throw new Error('This is not a Merch Inventory backup file.');
+  for (const [id, blob] of photos) if (!(await db.getKey('photos', id))) await db.put('photos', { id, blob });
   let n = 0;
   for (const t of TABLES) {
-    for (const rec of (data[t] ?? []) as { id: string; updatedAt: number }[]) {
-      const mine = (await db.get(t, rec.id)) as { updatedAt: number } | undefined;
-      if (!mine || mine.updatedAt < rec.updatedAt) {
-        await db.put(t, rec);
-        n++;
-      }
+    const back: Rec[Table][] = [];
+    for (const rec of (data[t] ?? []) as (Rec[Table] & { deletedAt?: number })[]) {
+      if (rec.deletedAt) continue;
+      const mine = (await db.get(t, rec.id)) as { updatedAt: number; deletedAt?: number } | undefined;
+      if (!mine || mine.deletedAt || mine.updatedAt < rec.updatedAt) back.push(rec);
     }
-  }
-  for (const p of (data.photos ?? []) as { id: string; data: string }[]) {
-    if (!(await db.get('photos', p.id))) await db.put('photos', { id: p.id, blob: await (await fetch(p.data)).blob() });
+    await putMany(t, back as Rec[typeof t][]);
+    n += back.length;
   }
   await load();
   return n;

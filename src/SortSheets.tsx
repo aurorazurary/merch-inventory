@@ -200,7 +200,7 @@ export function ReviewSheet({ onClose }: { onClose: () => void }) {
               return (
                 <div key={i.id} className={`card review ${picked.has(i.id) ? 'picked' : ''}`}>
                   <button className="review-photo" onClick={() => toggle(i.id)} aria-pressed={picked.has(i.id)} aria-label={picked.has(i.id) ? 'Untick' : 'Tick'}>
-                    <Photo id={i.photoId} tint={color} />
+                    <Photo small id={i.photoId} tint={color} />
                     <span className="tickbox" aria-hidden>{picked.has(i.id) ? '✓' : ''}</span>
                     <span className={`tag conf ${unsure ? 'flag' : ''}`}>{unsure ? 'Check' : 'Sure'} {Math.round(g.confidence * 100)}%</span>
                   </button>

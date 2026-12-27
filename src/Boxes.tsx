@@ -136,7 +136,7 @@ export function Held({ items, dropping }: { items: Item[]; dropping?: boolean })
     <div className={`held-swing ${dropping ? 'dropping' : ''}`}>
       {items.slice(0, 3).map((i, n) => (
         <div key={i.id} className="held-card" style={{ '--n': n } as CSSProperties}>
-          <Photo id={i.photoId} tint={typeColor(i.typeId)} />
+          <Photo small id={i.photoId} tint={typeColor(i.typeId)} />
         </div>
       ))}
       {items.length > 1 && <span className="held-n">{items.length}</span>}

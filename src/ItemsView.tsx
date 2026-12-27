@@ -58,7 +58,7 @@ export function ItemCard({ item, selected, onClick, onLongPress }: { item: Item;
   const sug = item.suggestion;
   return (
     <button className={`card item ${selected ? 'selected' : ''}`} data-item={item.id} onClick={onClick} {...press}>
-      <Photo id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
+      <Photo small id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
       <div className="item-body">
         <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || 'To review' : unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
         <div className="muted clip">{[item.series, item.name ? item.character : ''].filter(Boolean).join(' · ') || (sug ? 'Waiting for review' : unsorted ? 'Tap to fill in' : '')}</div>

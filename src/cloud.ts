@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { SUPABASE_KEY, SUPABASE_URL } from './cloud-config';
 import { applyCloudResults } from './sorting';
 import {
-  allRecords, clearDirty, getPhotoBlob, getRecord, hasPhoto, kvGet, kvSet, load, purgeDeletedPhotos, putPhotoBlob, putRaw, setOnLocalChange, TABLES, takeDirty, type Table,
+  allRecords, clearDirty, getPhotoBlob, getRecord, hasPhoto, kvGet, kvSet, load, mergeRecords, purgeDeletedPhotos, putPhotoBlob, putRaw, setOnLocalChange, TABLES, takeDirty, type Table,
 } from './store';
 
 export const cloudEnabled = !!(SUPABASE_URL && SUPABASE_KEY);
@@ -98,6 +98,7 @@ async function pull() {
   let newest = since;
   let changed = false;
   const needPhotos = new Set<string>();
+  const local = new Set(await takeDirty()); // records with edits not sent yet
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await sb!
       .from('records')
@@ -108,8 +109,23 @@ async function pull() {
     if (error) throw new Error(error.message);
     for (const row of data) {
       const tbl = row.tbl as Table;
-      const mine = await getRecord(tbl, row.id);
-      if (!mine || mine.updatedAt < row.updated_at) {
+      const mine = (await getRecord(tbl, row.id)) as (Parameters<typeof mergeRecords>[0] & { deletedAt?: number; photoId?: string | null }) | undefined;
+      // Edited here too and not sent yet: merge field by field instead of one whole copy winning.
+      if (mine && local.has(`${tbl}|${row.id}`) && !mine.deletedAt && !row.deleted && mine.updatedAt !== row.updated_at) {
+        const theirs = { ...(row.data as object), id: row.id, updatedAt: row.updated_at } as Parameters<typeof mergeRecords>[0];
+        const merged = mergeRecords(mine, theirs);
+        const same = (x: object) => JSON.stringify({ ...x, updatedAt: 0, ft: 0 });
+        if (same(merged) === same(mine)) {
+          if (!newest || row.synced_at > newest) newest = row.synced_at;
+          continue; // nothing new from the other side
+        }
+        merged.updatedAt = Math.max(Date.now(), mine.updatedAt, row.updated_at) + 1; // newest, so the merge is what gets kept
+        delete merged.deletedAt;
+        await putRaw(tbl, merged);
+        changed = true;
+        const pid = merged.photoId as string | null | undefined;
+        if (pid && !(await hasPhoto(pid))) needPhotos.add(pid);
+      } else if (!mine || mine.updatedAt < row.updated_at) {
         const rec = { ...(row.data as object), id: row.id, updatedAt: row.updated_at } as { id: string; updatedAt: number; deletedAt?: number; photoId?: string | null };
         if (row.deleted) rec.deletedAt = rec.deletedAt ?? row.updated_at;
         else delete rec.deletedAt;

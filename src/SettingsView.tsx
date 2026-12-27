@@ -245,7 +245,7 @@ export function SettingsView() {
               const url = URL.createObjectURL(await exportBackup());
               const a = document.createElement('a');
               a.href = url;
-              a.download = `merch-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              a.download = `merch-backup-${new Date().toISOString().slice(0, 10)}.zip`;
               a.click();
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             }}
@@ -256,7 +256,7 @@ export function SettingsView() {
             Import backup
             <input
               type="file"
-              accept="application/json,.json"
+              accept=".zip,application/zip,application/json,.json"
               hidden
               onChange={async (e) => {
                 const f = e.target.files?.[0];

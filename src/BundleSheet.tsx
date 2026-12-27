@@ -59,7 +59,7 @@ export function BundleSheet({ bundleId, itemIds, onClose }: { bundleId: string |
       <ul className="list">
         {members.map((i) => (
           <li key={i.id} className="list-row">
-            <Photo id={i.photoId} className="thumb" />
+            <Photo small id={i.photoId} className="thumb" />
             <div className="grow">
               <div>{i.name || 'Unsorted item'}</div>
               <div className="muted">~{fmt((b.total * (weights[i.id] || 1)) / sum, b.currency)}</div>
