@@ -1,5 +1,6 @@
 import { kvGet, kvSet } from './store';
 import type { Container, DateRange, Item, State } from './types';
+import { t } from './i18n';
 
 export interface Cost {
   amount: number;
@@ -101,7 +102,7 @@ export function containerPath(id: string | null, containers: Container[]): strin
   let cur = containers.find((c) => c.id === id);
   while (cur && !seen.has(cur.id)) {
     seen.add(cur.id);
-    parts.unshift(cur.name || 'Unnamed');
+    parts.unshift(cur.name || t('Unnamed'));
     cur = containers.find((c) => c.id === cur!.parentId);
   }
   return parts.join(' › ');

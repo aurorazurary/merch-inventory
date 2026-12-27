@@ -4,6 +4,7 @@ import { useStore } from './store';
 import { syncNow, useCloud } from './cloud';
 import type { Item, Suggestion } from './types';
 import { Photo, Sheet, typeColor } from './ui';
+import { t } from './i18n';
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -23,35 +24,35 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
 
   if (cloud.session)
     return (
-      <Sheet title="Sort with AI" onClose={onClose}>
+      <Sheet title={t('Sort with AI')} onClose={onClose}>
         <ol className="steps">
           <li>
-            <b>Sort</b> on your laptop, in the app's folder:
+            <b>{t('Sort on laptop')}</b>
             <pre className="cmd">python tools/sort_with_soclaas.py --cloud</pre>
           </li>
           <li>
             <div className="row wrap">
               <button className="btn" disabled={cloud.syncing} onClick={() => syncNow()}>
-                {cloud.syncing ? 'Syncing…' : 'Sync now'}
+                {cloud.syncing ? t('Syncing…') : t('Sync now')}
               </button>
               {waiting > 0 && (
                 <button className="btn primary" onClick={onReview}>
-                  Review {waiting}
+                  {t('Review {n}', { n: waiting })}
                 </button>
               )}
             </div>
           </li>
         </ol>
-        {cloud.error && <p className="note">Sync failed: {cloud.error}</p>}
+        {cloud.error && <p className="note">{t('Sync failed')}: {cloud.error}</p>}
       </Sheet>
     );
 
   return (
-    <Sheet title="Sort with AI" onClose={onClose}>
+    <Sheet title={t('Sort with AI')} onClose={onClose}>
 
       <ol className="steps">
         <li>
-          <b>Export</b> the photos that still need sorting.
+          <b>{t('Export photos')}</b>
           <div className="row wrap top-gap">
             <button
               className="btn primary"
@@ -60,7 +61,7 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
                 setBusy(true);
                 const { blob, count } = await exportSortBatch();
                 download(blob, `merch-sort-batch-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`);
-                setMsg(`Exported ${count} photo(s).`);
+                setMsg(t('Exported {n}', { n: count }));
                 setBusy(false);
               }}
             >
@@ -69,14 +70,14 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
           </div>
         </li>
         <li>
-          <b>Sort</b> on your laptop, in the app's folder:
+          <b>{t('Sort on laptop')}</b>
           <pre className="cmd">python tools/sort_with_soclaas.py merch-sort-batch-….json</pre>
         </li>
         <li>
-          <b>Import</b> the results file, then review.
+          <b>{t('Import results')}</b>
           <div className="row wrap top-gap">
             <label className={`btn ${busy ? 'disabled' : ''}`}>
-              Import results
+              {t('Import results')}
               <input
                 type="file"
                 accept="application/json,.json"
@@ -90,7 +91,7 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
                   try {
                     setMsg(describe(await importSortResults(f)));
                   } catch (err) {
-                    setMsg(err instanceof Error ? err.message : 'Import failed.');
+                    setMsg(err instanceof Error ? err.message : t('Import failed'));
                   }
                   setBusy(false);
                 }}
@@ -114,11 +115,11 @@ export function SortSheet({ onClose, onReview }: { onClose: () => void; onReview
 }
 
 function describe(r: ImportSummary): string {
-  const parts = [`Found ${r.found} item(s) in ${r.photos} photo(s).`];
-  if (r.split) parts.push(`${r.split} group photo(s) were cut into separate items.`);
-  if (r.nothing) parts.push(`${r.nothing} photo(s) had nothing recognisable and stay unsorted.`);
-  if (r.failed) parts.push(`${r.failed} photo(s) failed in the script; export again to retry them.`);
-  if (r.missing) parts.push(`${r.missing} result(s) were for items no longer in the app.`);
+  const parts = [t('Found {n} in {p} photos', { n: r.found, p: r.photos })];
+  if (r.split) parts.push(t('{n} group photos cut up', { n: r.split }));
+  if (r.nothing) parts.push(t('{n} with nothing found', { n: r.nothing }));
+  if (r.failed) parts.push(t('{n} failed', { n: r.failed }));
+  if (r.missing) parts.push(t('{n} for deleted items', { n: r.missing }));
   return parts.join(' ');
 }
 
@@ -146,13 +147,13 @@ export function ReviewSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet
-      title={`Review (${pending.length})`}
+      title={t('Review ({n})', { n: pending.length })}
       onClose={onClose}
       wide
       footer={
         <>
           <button className="btn small" onClick={() => setPicked(picked.size === pending.length ? new Set() : new Set(pending.map((i) => i.id)))}>
-            {picked.size === pending.length ? 'Untick all' : 'Tick all'}
+            {picked.size === pending.length ? t('Untick all') : t('Tick all')}
           </button>
           <button
             className="btn primary grow"
@@ -171,11 +172,11 @@ export function ReviewSheet({ onClose }: { onClose: () => void }) {
       }
     >
       {pending.length === 0 ? (
-        <p className="muted pad">Nothing waiting for review.</p>
+        <p className="muted pad">{t('Nothing waiting for review.')}</p>
       ) : (
         <>
           <div className="row wrap bulk">
-            <input placeholder="Series for all ticked" aria-label="Series for all ticked" list="rv-series" value={series} onChange={(e) => setSeries(e.target.value)} />
+            <input placeholder={t('Series for all ticked')} aria-label={t('Series for all ticked')} list="rv-series" value={series} onChange={(e) => setSeries(e.target.value)} />
             <button
               className="btn small"
               disabled={!series.trim() || !chosen.length}
@@ -188,7 +189,7 @@ export function ReviewSheet({ onClose }: { onClose: () => void }) {
                 setSeries('');
               }}
             >
-              Apply
+              {t('Apply')}
             </button>
           </div>
           <div className="review-grid">
@@ -205,18 +206,18 @@ export function ReviewSheet({ onClose }: { onClose: () => void }) {
                     <span className={`tag conf ${unsure ? 'flag' : ''}`}>{unsure ? 'Check' : 'Sure'} {Math.round(g.confidence * 100)}%</span>
                   </button>
                   <div className="review-fields">
-                    <select aria-label="Type" value={known ? typeNames.find((t) => t.toLowerCase() === g.typeName.toLowerCase()) : g.typeName ? '__new' : ''} onChange={(e) => e.target.value !== '__new' && set(i, { typeName: e.target.value, newType: false })} style={{ background: color }}>
-                      <option value="">Type not set</option>
+                    <select aria-label={t('Type')} value={known ? typeNames.find((t) => t.toLowerCase() === g.typeName.toLowerCase()) : g.typeName ? '__new' : ''} onChange={(e) => e.target.value !== '__new' && set(i, { typeName: e.target.value, newType: false })} style={{ background: color }}>
+                      <option value="">{t('Type not set')}</option>
                       {typeNames.map((t) => (
                         <option key={t}>{t}</option>
                       ))}
                       {!known && g.typeName && <option value="__new">New type: {g.typeName}</option>}
                     </select>
-                    <input aria-label="Series" placeholder="Series" list="rv-series" value={g.series} onChange={(e) => set(i, { series: e.target.value })} />
-                    <input aria-label="Character" placeholder="Character" list="rv-char" value={g.character} onChange={(e) => set(i, { character: e.target.value })} />
-                    <input aria-label="Name" placeholder="Name" value={g.name} onChange={(e) => set(i, { name: e.target.value })} />
+                    <input aria-label={t('Series')} placeholder={t('Series')} list="rv-series" value={g.series} onChange={(e) => set(i, { series: e.target.value })} />
+                    <input aria-label={t('Character')} placeholder={t('Character')} list="rv-char" value={g.character} onChange={(e) => set(i, { character: e.target.value })} />
+                    <input aria-label={t('Name')} placeholder={t('Name')} value={g.name} onChange={(e) => set(i, { name: e.target.value })} />
                     <button className="btn small ghost" onClick={() => discardSuggestion(i.id)}>
-                      Discard
+                      {t('Discard')}
                     </button>
                   </div>
                 </div>

@@ -24,7 +24,8 @@
   /* the paper pattern; Settings > Look can switch it off or swap in my own pictures */
   --paper-image: radial-gradient(var(--dots) 2.2px, transparent 2.6px);
   --paper-size: 16px 16px;
-  --hfont: Gaegu, "Comic Sans MS", "PingFang SC", cursive;
+  /* titles: Gaegu for Latin, ZCOOL KuaiLe (playful hand-drawn) for Chinese; body text stays the plain system font */
+  --hfont: Gaegu, "ZCOOL KuaiLe", "Comic Sans MS", "PingFang SC", cursive;
   color-scheme: light;
 }
 
@@ -464,3 +465,6 @@ button.list-row { font-weight: 800; }
 .viewer-nav.prev { left: 0; } .viewer-nav.next { right: 0; }
 .viewer-n { text-align: center; font-size: 13px; opacity: 0.75; }
 .viewer-bar { display: flex; justify-content: center; gap: 18px; padding: 10px 12px 14px; }
+
+/* ZCOOL KuaiLe has one weight; a fake bold smears it */
+:lang(zh-CN) :is(h1, h2, h3, .item-title, .qa-label.optional) { font-synthesis: none; }

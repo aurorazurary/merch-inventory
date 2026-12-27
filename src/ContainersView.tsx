@@ -5,6 +5,7 @@ import { containerPath, descendants } from './money';
 import { deleteContainer, put, putMany, savePhoto, uid, useStore } from './store';
 import type { Container, Item } from './types';
 import { ask, Field, Photo, Sheet, toast } from './ui';
+import { t } from './i18n';
 
 export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => void; onCapture: (containerId: string | null) => void }) {
   const s = useStore();
@@ -31,24 +32,24 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
   return (
     <div className="view">
       <header className="view-head">
-        <h1>{cur ? cur.name || 'Unnamed' : 'Boxes'}</h1>
+        <h1>{cur ? cur.name || t('Unnamed') : t('Boxes')}</h1>
         <span className="grow" />
         {cur && (
           <button className="btn small" onClick={() => setEdit(cur)}>
-            Edit / move
+            {t('Edit / move')}
           </button>
         )}
       </header>
 
-      <nav className="crumbs" aria-label="Location">
+      <nav className="crumbs" aria-label={t('Location')}>
         <button onClick={() => setAt(null)} disabled={!cur}>
-          Everywhere
+          {t('Everywhere')}
         </button>
         {trail.map((c, n) => (
           <span key={c.id}>
             <span className="muted"> › </span>
             <button onClick={() => setAt(c.id)} disabled={n === trail.length - 1}>
-              {c.name || 'Unnamed'}
+              {c.name || t('Unnamed')}
             </button>
           </span>
         ))}
@@ -67,19 +68,19 @@ export function ContainersView({ onEdit, onCapture }: { onEdit: (i: Item) => voi
         ))}
         <button type="button" className="box-tile add" onClick={() => setEdit({ id: uid(), name: '', parentId: here, photoId: null, notes: '', updatedAt: 0 })}>
           <span className="box-plus" aria-hidden>+</span>
-          <span className="box-name">New box</span>
+          <span className="box-name">{t('New box')}</span>
         </button>
       </div>
       <div className="section-head">
-        <h3>{cur ? 'In here' : 'Not in a box'} <span className="count">{items.length}</span></h3>
+        <h3>{cur ? t('In here') : t('Not in a box')} <span className="count">{items.length}</span></h3>
         <span className="grow" />
         {cur && (
           <>
             <button className="btn small" onClick={() => setAdding(true)}>
-              Add items
+              {t('Add items')}
             </button>
             <button className="btn small primary" onClick={() => onCapture(cur.id)}>
-              Photograph
+              {t('Photograph')}
             </button>
           </>
         )}
@@ -104,7 +105,7 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
   const exists = s.containers.some((x) => x.id === c.id);
   return (
     <Sheet
-      title={exists ? 'Edit box' : 'New box'}
+      title={exists ? t('Edit box') : t('New box')}
       onClose={onClose}
       footer={
         <>
@@ -112,31 +113,31 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
             <button
               className="btn danger"
               onClick={async () => {
-                if (!(await ask('Delete box?'))) return;
+                if (!(await ask(t('Delete box?')))) return;
                 await deleteContainer(d.id);
                 onDeleted(c.parentId);
                 onClose();
               }}
             >
-              Delete
+              {t('Delete')}
             </button>
           )}
           <button className="btn primary grow" disabled={!d.name.trim()} onClick={async () => { await put('containers', { ...d, name: d.name.trim() }); onClose(); }}>
-            Save
+            {t('Save')}
           </button>
         </>
       }
     >
-      <Field label="Name">
+      <Field label={t('Name')}>
         <input autoFocus value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
       </Field>
-      <Field label="Inside">
+      <Field label={t('Inside')}>
         <BoxPick value={d.parentId} onChange={(v) => setD({ ...d, parentId: v })} exclude={descendants(d.id, s.containers)} noneLabel="Top level" />
       </Field>
       <div className="form-photo">
         <Photo id={d.photoId} />
         <label className="btn small">
-          {d.photoId ? 'Change photo' : 'Add photo'}
+          {d.photoId ? t('Change photo') : t('Add photo')}
           <input
             type="file"
             accept="image/*"
@@ -148,7 +149,7 @@ function ContainerSheet({ c, onClose, onDeleted }: { c: Container; onClose: () =
           />
         </label>
       </div>
-      <Field label="Notes">
+      <Field label={t('Notes')}>
         <textarea rows={2} value={d.notes} onChange={(e) => setD({ ...d, notes: e.target.value })} />
       </Field>
     </Sheet>
@@ -168,21 +169,21 @@ function AddItemsSheet({ box, onClose }: { box: Container; onClose: () => void }
   async function putIn() {
     const moving = s.items.filter((i) => pick.has(i.id));
     await putMany('items', moving.map((i) => ({ ...i, containerId: box.id })));
-    toast(`Moved ${moving.length}`, () => putMany('items', moving));
+    toast(t('Moved {n}', { n: moving.length }), () => putMany('items', moving));
     onClose();
   }
   return (
     <Sheet
-      title={`Into ${box.name || 'box'}`}
+      title={t('Into {name}', { name: box.name || t('box') })}
       wide
       onClose={onClose}
       footer={
         <button className="btn primary grow" disabled={!pick.size} onClick={putIn}>
-          Put {pick.size || ''} in
+          {t('Put {n} in', { n: pick.size || '' })}
         </button>
       }
     >
-      <input type="search" placeholder="Search" aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input type="search" placeholder={t('Search')} aria-label={t('Search')} value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="item-grid small top-gap">
         {list.map((i) => (
           <ItemCard

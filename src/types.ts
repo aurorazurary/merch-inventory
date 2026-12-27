@@ -103,6 +103,8 @@ export interface Look {
 }
 
 export interface Settings {
+  /** UI language; unset follows the phone. */
+  lang?: 'en' | 'zh';
   totalCurrency: string;
   helpSeen: Record<string, boolean>;
   look: Look;

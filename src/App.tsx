@@ -12,6 +12,7 @@ import { ReviewSheet, SortSheet } from './SortSheets';
 import { getState, keepData, load, newItem, useStore } from './store';
 import type { Item } from './types';
 import { Overlays } from './ui';
+import { lang, t, t as tr } from './i18n';
 
 type Tab = 'items' | 'boxes' | 'money' | 'settings';
 const TABS: [Tab, string, string][] = [
@@ -40,8 +41,12 @@ export function App() {
     load().then(startCloud);
   }, []);
   useApplyLook();
+  const L = lang();
+  useEffect(() => {
+    document.documentElement.lang = L === 'zh' ? 'zh-CN' : 'en';
+  }, [L]);
 
-  if (!s.ready) return <div className="boot">Opening…</div>;
+  if (!s.ready) return <div className="boot">{t('Opening…')}</div>;
 
   if (camera)
     return (
@@ -59,7 +64,7 @@ export function App() {
     );
 
   return (
-    <div className="app">
+    <div className="app" key={L}>
       <main>
         {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem({ containerId: lastBox() }))} onSort={() => setSorting('sort')} onReview={() => setSorting('review')} />}
         {tab === 'boxes' && <ContainersView onEdit={setEditing} onCapture={(containerId) => setCamera({ containerId })} />}
@@ -67,9 +72,9 @@ export function App() {
         {tab === 'settings' && <SettingsView />}
       </main>
 
-      <nav className="tabbar" aria-label="Main">
+      <nav className="tabbar" aria-label={t('Main')}>
         {TABS.slice(0, 2).map((t) => <TabButton key={t[0]} t={t} on={tab === t[0]} go={setTab} />)}
-        <button className="fab" aria-label="Open camera" onClick={() => setCamera({ containerId: null })}>
+        <button className="fab" aria-label={t('Open camera')} onClick={() => setCamera({ containerId: null })}>
           <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
             <path d="M4 8h3l1.500-2h7L17 8h3v10H4z" />
             <circle cx="12" cy="13" r="3.200" />
@@ -93,7 +98,7 @@ function TabButton({ t, on, go }: { t: [Tab, string, string]; on: boolean; go: (
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.600" strokeLinejoin="round" strokeLinecap="round">
         <path d={t[2]} />
       </svg>
-      <span>{t[1]}</span>
+      <span>{tr(t[1])}</span>
     </button>
   );
 }

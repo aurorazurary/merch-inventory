@@ -3,6 +3,7 @@ import { fmt } from './money';
 import { deleteBundle, put, putMany, uid, useStore } from './store';
 import type { Bundle } from './types';
 import { ask, CurrencySelect, DateField, Field, Photo, Sheet } from './ui';
+import { t } from './i18n';
 
 /** Create a bundle from picked items (bundleId = null, itemIds given) or edit an existing one. */
 export function BundleSheet({ bundleId, itemIds, onClose }: { bundleId: string | null; itemIds?: string[]; onClose: () => void }) {
@@ -26,32 +27,32 @@ export function BundleSheet({ bundleId, itemIds, onClose }: { bundleId: string |
 
   return (
     <Sheet
-      title={existing ? 'Bundle' : 'New bundle'}
+      title={existing ? t('Bundle') : t('New bundle')}
       onClose={onClose}
       footer={
         <>
           {existing && (
-            <button className="btn danger" onClick={async () => { if (await ask('Remove bundle?', 'Remove')) { await deleteBundle(b.id); onClose(); } }}>
-              Remove
+            <button className="btn danger" onClick={async () => { if (await ask(t('Remove bundle?'), t('Remove'))) { await deleteBundle(b.id); onClose(); } }}>
+              {t('Remove')}
             </button>
           )}
           <button className="btn primary grow" onClick={save} disabled={!members.length || !(b.total > 0)}>
-            Save
+            {t('Save')}
           </button>
         </>
       }
     >
-      <Field label="Bundle name">
+      <Field label={t('Bundle name')}>
         <input value={b.name} onChange={(e) => setB({ ...b, name: e.target.value })} />
       </Field>
-      <span className="field-label">Total paid for everything</span>
+      <span className="field-label">{t('Total paid for everything')}</span>
       <div className="row">
-        <input className="grow" type="number" inputMode="decimal" min="0" step="any" aria-label="Total paid" value={b.total || ''} onChange={(e) => setB({ ...b, total: Number(e.target.value) || 0 })} />
+        <input className="grow" type="number" inputMode="decimal" min="0" step="any" aria-label={t('Total paid')} value={b.total || ''} onChange={(e) => setB({ ...b, total: Number(e.target.value) || 0 })} />
         <CurrencySelect value={b.currency} onChange={(c) => setB({ ...b, currency: c })} />
       </div>
       <label className="check">
         <input type="checkbox" checked={b.estimated} onChange={(e) => setB({ ...b, estimated: e.target.checked })} />
-        The total is an estimate
+        {t('The total is an estimate')}
       </label>
       <DateField value={b.date} onChange={(v) => setB({ ...b, date: v })} />
 
@@ -61,10 +62,10 @@ export function BundleSheet({ bundleId, itemIds, onClose }: { bundleId: string |
           <li key={i.id} className="list-row">
             <Photo small id={i.photoId} className="thumb" />
             <div className="grow">
-              <div>{i.name || 'Unsorted item'}</div>
+              <div>{i.name || t('Unsorted item')}</div>
               <div className="muted">~{fmt((b.total * (weights[i.id] || 1)) / sum, b.currency)}</div>
             </div>
-            <input className="weight" type="number" min="0.1" step="0.1" aria-label="Weight" value={weights[i.id] ?? 1} onChange={(e) => setWeights({ ...weights, [i.id]: Number(e.target.value) })} />
+            <input className="weight" type="number" min="0.1" step="0.1" aria-label={t('Weight')} value={weights[i.id] ?? 1} onChange={(e) => setWeights({ ...weights, [i.id]: Number(e.target.value) })} />
           </li>
         ))}
       </ul>

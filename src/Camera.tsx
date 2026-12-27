@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { newItem, put, remove, savePhoto } from './store';
 import { ContainerSelect, useBack } from './ui';
+import { t } from './i18n';
 
 /**
  * In-app camera. Frames are read straight from the camera stream into the app's own
@@ -20,7 +21,7 @@ export function Camera({ containerId, onDone }: { containerId: string | null; on
     let stream: MediaStream | undefined;
     let off = false;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setErr('This browser has no camera access here (it needs https or localhost).');
+      setErr(t('No camera here'));
       return;
     }
     navigator.mediaDevices
@@ -33,7 +34,7 @@ export function Camera({ containerId, onDone }: { containerId: string | null; on
           video.current.play().catch(() => {});
         }
       })
-      .catch(() => setErr('Could not open the camera. Check the camera permission, or pick image files instead.'));
+      .catch(() => setErr(t('Camera blocked')));
     return () => {
       off = true;
       stream?.getTracks().forEach((t) => t.stop());
@@ -72,8 +73,8 @@ export function Camera({ containerId, onDone }: { containerId: string | null; on
   return (
     <div className="camera">
       <div className="camera-top">
-        <span className="camera-label">Box</span>
-        <ContainerSelect value={target} onChange={setTarget} rootLabel="No box" />
+        <span className="camera-label">{t('Box')}</span>
+        <ContainerSelect value={target} onChange={setTarget} rootLabel={t('No box')} />
       </div>
       <div className="camera-view">
         {err ? <p className="camera-err">{err}</p> : <video ref={video} playsInline muted />}
@@ -84,7 +85,7 @@ export function Camera({ containerId, onDone }: { containerId: string | null; on
           {[...shots].reverse().map((sh) => (
             <div key={sh.id} className="camera-shot">
               <img src={sh.url} alt="" />
-              <button aria-label="Remove" onClick={() => drop(sh.id)}>×</button>
+              <button aria-label={t('Remove')} onClick={() => drop(sh.id)}>×</button>
             </div>
           ))}
         </div>
@@ -93,17 +94,17 @@ export function Camera({ containerId, onDone }: { containerId: string | null; on
         <div className="camera-pick">
           {/* `capture` opens the phone's own camera app; the shot comes straight back here. */}
           <label className="btn ghost on-dark">
-            Phone camera
+            {t('Phone camera')}
             <input type="file" accept="image/*" capture="environment" hidden onChange={pick} />
           </label>
           <label className="btn ghost on-dark">
-            Files
+            {t('Files')}
             <input type="file" accept="image/*" multiple hidden onChange={pick} />
           </label>
         </div>
-        <button className="shutter" aria-label="Take photo" onClick={shoot} disabled={!!err} />
+        <button className="shutter" aria-label={t('Take photo')} onClick={shoot} disabled={!!err} />
         <button className="btn on-dark-solid" onClick={() => onDone(ids)}>
-          {ids.length ? `Done (${ids.length})` : 'Close'}
+          {ids.length ? t('Done ({n})', { n: ids.length }) : t('Close')}
         </button>
       </div>
     </div>

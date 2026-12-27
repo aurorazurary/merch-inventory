@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { containerPath } from './money';
 import { photoUrl, saveSettings, thumbUrl, useStore } from './store';
 import { CURRENCIES, type DateRange } from './types';
+import { t } from './i18n';
 
 const PASTEL = { pink: '#ffcfdc', sky: '#c4defc', butter: '#ffeeb0', lilac: '#ddd0fb', mint: '#c6fbdc', aqua: '#8be5d1' };
 const PRESET_COLOR: Record<string, string> = {
@@ -160,7 +161,7 @@ export function Sheet(p: { title: string; onClose: () => void; children: ReactNo
         <header className="sheet-head">
           <h2>{p.title}</h2>
           <button className="btn" onClick={p.onClose}>
-            Close
+            {t('Close')}
           </button>
         </header>
         <div className="sheet-body">{p.children}</div>
@@ -171,7 +172,7 @@ export function Sheet(p: { title: string; onClose: () => void; children: ReactNo
 }
 
 /** A choice drawn in the app's own look: a field-like button that opens a list. With `add`, a new value can be typed in. */
-export function Pick(p: { value: string; options: string[]; onChange: (v: string) => void; label: string; empty?: string; add?: string }) {
+export function Pick(p: { value: string; options: string[]; onChange: (v: string) => void; label: string; empty?: string; add?: string; show?: (v: string) => string }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const pick = (v: string) => {
@@ -179,11 +180,11 @@ export function Pick(p: { value: string; options: string[]; onChange: (v: string
     setOpen(false);
     setTyped('');
   };
-  const all: [string, string][] = [...(p.empty !== undefined ? ([['', p.empty]] as [string, string][]) : []), ...p.options.map((o): [string, string] => [o, o])];
+  const all: [string, string][] = [...(p.empty !== undefined ? ([['', p.empty]] as [string, string][]) : []), ...p.options.map((o): [string, string] => [o, p.show ? p.show(o) : o])];
   return (
     <>
       <button type="button" className="pick" aria-label={p.label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <span className={p.value ? '' : 'muted'}>{p.value || p.empty || p.label}</span>
+        <span className={p.value ? '' : 'muted'}>{(p.value && (p.show ? p.show(p.value) : p.value)) || p.empty || p.label}</span>
       </button>
       {open && (
         <Sheet title={p.label} onClose={() => setOpen(false)}>
@@ -198,7 +199,7 @@ export function Pick(p: { value: string; options: string[]; onChange: (v: string
             <div className="row top-gap">
               <input className="grow" placeholder={p.add} aria-label={p.add} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed.trim() && pick(typed.trim())} />
               <button className="btn" disabled={!typed.trim()} onClick={() => pick(typed.trim())}>
-                Use
+                {t('Use')}
               </button>
             </div>
           )}
@@ -220,7 +221,7 @@ const emitOverlay = () => {
   overlaySubs.forEach((f) => f());
 };
 /** A small in-app "Delete?" with the button named after what it does. */
-export function ask(text: string, yes = 'Delete'): Promise<boolean> {
+export function ask(text: string, yes = t('Delete')): Promise<boolean> {
   askState?.done(false);
   return new Promise((res) => {
     askState = { text, yes, done: (ok) => { askState = null; emitOverlay(); res(ok); } };
@@ -241,22 +242,22 @@ export function toast(text: string, undo?: () => void) {
 export function Overlays() {
   useSyncExternalStore((f) => (overlaySubs.add(f), () => overlaySubs.delete(f)), () => overlayV);
   const a = askState;
-  const t = toastState;
+  const tst = toastState;
   return (
     <>
-      {t && (
+      {tst && (
         <div className="toast" role="status">
-          <span>{t.text}</span>
-          {t.undo && (
+          <span>{tst.text}</span>
+          {tst.undo && (
             <button
               className="btn"
               onClick={() => {
-                t.undo!();
+                tst.undo!();
                 toastState = null;
                 emitOverlay();
               }}
             >
-              Undo
+              {t('Undo')}
             </button>
           )}
         </div>
@@ -266,7 +267,7 @@ export function Overlays() {
           <div className="ask" role="alertdialog" aria-modal="true" aria-label={a.text} onClick={(e) => e.stopPropagation()}>
             <p>{a.text}</p>
             <div className="row">
-              <button className="btn" onClick={() => a.done(false)}>Cancel</button>
+              <button className="btn" onClick={() => a.done(false)}>{t('Cancel')}</button>
               <button className="btn primary danger" autoFocus onClick={() => a.done(true)}>{a.yes}</button>
             </div>
           </div>
@@ -293,7 +294,7 @@ export function ContainerSelect(p: { value: string | null; onChange: (v: string 
     .sort((a, b) => a.path.localeCompare(b.path));
   return (
     <select value={p.value ?? ''} onChange={(e) => p.onChange(e.target.value || null)}>
-      <option value="">{p.rootLabel ?? 'No box'}</option>
+      <option value="">{p.rootLabel ?? t('No box')}</option>
       {opts.map((o) => (
         <option key={o.id} value={o.id}>
           {o.path}
@@ -305,7 +306,7 @@ export function ContainerSelect(p: { value: string | null; onChange: (v: string 
 
 export function CurrencySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Currency">
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('Currency')}>
       {CURRENCIES.map((c) => (
         <option key={c}>{c}</option>
       ))}
@@ -320,10 +321,10 @@ export function DateField({ value, onChange }: { value: DateRange | null; onChan
   const to = value?.to ?? '';
   return (
     <div className="field">
-      <span className="field-label">When I got it</span>
+      <span className="field-label">{t('When I got it')}</span>
       <div className="seg">
         <button type="button" className={!range ? 'on' : ''} onClick={() => { setRange(false); if (from) onChange({ from, to: from }); }}>
-          Exact date
+          {t('Exact date')}
         </button>
         <button type="button" className={range ? 'on' : ''} onClick={() => setRange(true)}>
           Not sure (range)
@@ -333,9 +334,9 @@ export function DateField({ value, onChange }: { value: DateRange | null; onChan
         <input type="date" value={from} onChange={(e) => onChange(e.target.value ? { from: e.target.value, to: e.target.value } : null)} />
       ) : (
         <div className="row">
-          <input type="date" aria-label="From" value={from} onChange={(e) => onChange(e.target.value ? { from: e.target.value, to: to && to >= e.target.value ? to : e.target.value } : null)} />
-          <span className="muted">to</span>
-          <input type="date" aria-label="To" value={to} min={from} onChange={(e) => from && e.target.value && onChange({ from, to: e.target.value })} />
+          <input type="date" aria-label={t('From')} value={from} onChange={(e) => onChange(e.target.value ? { from: e.target.value, to: to && to >= e.target.value ? to : e.target.value } : null)} />
+          <span className="muted">{t('to')}</span>
+          <input type="date" aria-label={t('To')} value={to} min={from} onChange={(e) => from && e.target.value && onChange({ from, to: e.target.value })} />
         </div>
       )}
     </div>

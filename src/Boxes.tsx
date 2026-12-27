@@ -3,6 +3,7 @@ import { containerPath, descendants } from './money';
 import { putMany, useStore } from './store';
 import type { Container, Item } from './types';
 import { Photo, Sheet, toast, typeColor } from './ui';
+import { t } from './i18n';
 
 export type Lid = 'closed' | 'peek' | 'open' | 'shut';
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -78,7 +79,7 @@ export function BoxTile({ c, count, sub, lid, on, label, tip, from, onClick }: {
     clearTimeout(timer.current);
     setHeld(false);
   };
-  const name = c ? c.name || 'Unnamed' : label ?? 'No box';
+  const name = c ? c.name || t('Unnamed') : label ?? t('No box');
   const show = (tip || held) && !!c;
   const me = useRef<HTMLButtonElement>(null);
   // Placed on the screen itself, above the box, or below it when the top is too close; kept inside the screen sideways.
@@ -156,7 +157,7 @@ export async function dropInto(items: Item[], boxId: string | null, setLid: (l: 
   setLid('shut'); // flaps fold back, the box gives a small thud
   const moving = items.filter((i) => (i.containerId ?? null) !== boxId);
   await putMany('items', moving.map((i) => ({ ...i, containerId: boxId })));
-  if (moving.length) toast(`Moved ${moving.length}`, () => putMany('items', moving)); // Undo puts each back where it was
+  if (moving.length) toast(t('Moved {n}', { n: moving.length }), () => putMany('items', moving)); // Undo puts each back where it was
   await wait(fast ? 0 : 450);
 }
 
@@ -175,7 +176,7 @@ export function useFrom(items: Item[]) {
   const label = (id: string | null) => {
     const n = from.get(id);
     if (!n) return undefined;
-    return from.size === 1 ? 'from here' : `${n} from here`;
+    return from.size === 1 ? t('from here') : t('{n} from here', { n });
   };
   const only = from.size === 1 ? [...from.keys()][0] : undefined; // all came from one place
   return { from, label, only };
@@ -212,11 +213,11 @@ export function MoveSheet({ items, onClose, onMoved }: { items: Item[]; onClose:
 
   return (
     <Sheet
-      title={items.length > 1 ? `Move ${items.length} items` : 'Move'}
+      title={items.length > 1 ? t('Move {n} items', { n: items.length }) : t('Move')}
       onClose={onClose}
       footer={
         <button className="btn primary grow" disabled={target === undefined || busy || already} onClick={go}>
-          {already ? 'Already in here' : 'Drop it in'}
+          {already ? t('Already in here') : t('Drop it in')}
         </button>
       }
     >

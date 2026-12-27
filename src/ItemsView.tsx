@@ -6,6 +6,7 @@ import { put, putMany, removeMany, saveSettings, useStore } from './store';
 import type { Item } from './types';
 import { BoxTile, Held, MoveSheet, dropInto, useBoxes, useFrom, type Lid } from './Boxes';
 import { ask, Mascot, Pick, toast, Photo, Tag, typeColor } from './ui';
+import { t, typeLabel } from './i18n';
 
 /** True while two fingers are on the grid, so a pinch never turns into a hold. */
 let pinching = false;
@@ -61,11 +62,11 @@ export function ItemCard({ item, selected, onClick, onLongPress, noWhere }: { it
       <Photo small id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
       <div className="item-body">
         {/* the character comes first; the series and the box only on cards big enough to read them */}
-        <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || 'To review' : unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
+        <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || t('To review') : unsorted ? t('Unsorted') : (type ? typeLabel(type) : t('Unnamed')))}</div>
         {item.name && item.character && <div className="muted item-char">{item.character}</div>}
         {item.series && <div className="muted item-series">{item.series}</div>}
         <div className="item-meta">
-          {type && <Tag small color={typeColor(type.id)}>{type.name}</Tag>}
+          {type && <Tag small color={typeColor(type.id)}>{typeLabel(type)}</Tag>}
           {cost && (
             <span className={cost.estimated || cost.shared ? 'price flag' : 'price'}>
               {cost.estimated || cost.shared ? '~' : ''}
@@ -191,7 +192,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   const usedTypes = useMemo(() => s.types.filter((t) => s.items.some((i) => i.typeId === t.id)), [s.types, s.items]);
   const seriesList = useMemo(() => [...new Set(s.items.map((i) => i.series).filter(Boolean))].sort(), [s.items]);
 
-  const typeName = useMemo(() => new Map(s.types.map((t) => [t.id, t.name])), [s.types]);
+  const typeName = useMemo(() => new Map(s.types.map((t) => [t.id, `${t.name} ${typeLabel(t)}`])), [s.types]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return s.items
@@ -361,12 +362,12 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   return (
     <div className="view">
       <header className="view-head">
-        <h1>My merch</h1>
+        <h1>{t('My merch')}</h1>
         <span className="count">{s.items.length}</span>
         <span className="grow" />
         {cloud.session && cloud.error && !cloud.syncing && (
           <button className="btn small danger" onClick={() => syncNow().catch(() => {})}>
-            Sync failed · retry
+            {t('Sync failed · retry')}
           </button>
         )}
         {reviewCount > 0 && (
@@ -376,7 +377,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
         )}
         {sortable > 0 && onLaptop && (
           <button className="btn small" onClick={onSort}>
-            Sort with AI
+            {t('Sort with AI')}
           </button>
         )}
         <Mascot />
@@ -385,22 +386,22 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
 
       {s.items.length > 0 && (
         <div className="filters">
-          <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder={t('Search')} value={q} onChange={(e) => setQ(e.target.value)} />
           {seriesList.length > 0 && (
-            <Pick label="Series" empty="All series" value={series} options={seriesList} onChange={setSeries} />
+            <Pick label={t('Series')} empty={t('All series')} value={series} options={seriesList} onChange={setSeries} />
           )}
           <div className="chips labels">
             <button type="button" className={`chip ${!type ? 'on' : ''}`} onClick={() => setType('')}>
-              All
+              {t('All')}
             </button>
             {usedTypes.map((t) => (
               <Tag key={t.id} color={typeColor(t.id)} on={type === t.id} onClick={() => setType(type === t.id ? '' : t.id)}>
-                {t.name}
+                {typeLabel(t)}
               </Tag>
             ))}
             {unsortedCount > 0 && (
               <Tag on={type === '__unsorted'} onClick={() => setType(type === '__unsorted' ? '' : '__unsorted')}>
-                Unsorted
+                {t('Unsorted')}
               </Tag>
             )}
           </div>
@@ -410,13 +411,13 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
       {s.items.length === 0 ? (
         <div className="empty">
           <Mascot />
-          <p>Nothing recorded yet.</p>
+          <p>{t('Nothing recorded yet.')}</p>
           <button className="btn" onClick={onAddBlank}>
-            Add without photo
+            {t('Add without photo')}
           </button>
         </div>
       ) : shown.length === 0 ? (
-        <p className="muted pad">No items match.</p>
+        <p className="muted pad">{t('No items match.')}</p>
       ) : (
         <div ref={zoom.grid} className={zoom.className} style={zoom.style}>
           {shown.map((i) => (
@@ -429,32 +430,32 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
         <div className="actionbar">
           <div className="actionbar-side">
             <button className="btn small" onClick={() => setSel(null)}>
-              Cancel
+              {t('Cancel')}
             </button>
             <span className="sel-n">{sel.size}</span>
             <button className="btn small" onClick={() => setSel(sel.size === shown.length ? new Set() : new Set(shown.map((i) => i.id)))}>
-              {sel.size === shown.length ? 'None' : 'All'}
+              {sel.size === shown.length ? t('None') : t('All')}
             </button>
           </div>
           <div className="actionbar-side">
           <button className="btn small" disabled={!sel.size} onClick={() => setMoving(true)}>
-            Move
+            {t('Move')}
           </button>
           <button className="btn small" disabled={sel.size < 2} onClick={() => { onBundle([...sel]); setSel(null); }}>
-            Bundle
+            {t('Bundle')}
           </button>
           <button
             className="btn small danger"
             disabled={!sel.size}
             onClick={async () => {
-              if (!(await ask(`Delete ${sel.size}?`))) return;
+              if (!(await ask(t('Delete {n}?', { n: sel.size })))) return;
               const gone = s.items.filter((x) => sel.has(x.id));
               await removeMany('items', [...sel]);
               setSel(null);
-              toast(`Deleted ${gone.length}`, () => putMany('items', gone));
+              toast(t('Deleted {n}', { n: gone.length }), () => putMany('items', gone));
             }}
           >
-            Delete
+            {t('Delete')}
           </button>
           </div>
         </div>

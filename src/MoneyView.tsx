@@ -3,6 +3,7 @@ import { fmt, getRate, itemCost, type Cost } from './money';
 import { useStore } from './store';
 import type { Item } from './types';
 import { Mascot, typeColor } from './ui';
+import { t, typeLabel } from './i18n';
 
 interface Row {
   item: Item;
@@ -15,7 +16,7 @@ function groupSum(rows: Row[], key: (r: Row) => string): [string, number, number
   const m = new Map<string, [number, number]>();
   for (const r of rows) {
     if (r.converted == null) continue;
-    const k = key(r) || 'Not set';
+    const k = key(r) || t('Not set');
     const v = m.get(k) ?? [0, 0];
     m.set(k, [v[0] + r.converted, v[1] + 1]);
   }
@@ -41,7 +42,7 @@ export function MoneyView() {
     };
   }, [s.items, s.bundles, cur]);
 
-  if (!rows) return <div className="view"><p className="muted pad">Adding things up…</p></div>;
+  if (!rows) return <div className="view"><p className="muted pad">{t('Adding things up…')}</p></div>;
 
   const ok = rows.filter((r) => r.converted != null);
   const total = ok.reduce((a, r) => a + r.converted!, 0);
@@ -50,44 +51,44 @@ export function MoneyView() {
   const failed = rows.filter((r) => r.converted == null);
   const paid = new Map<string, number>();
   for (const r of rows) paid.set(r.cost.currency, (paid.get(r.cost.currency) ?? 0) + r.cost.amount);
-  const typeName = (id: string | null) => s.types.find((t) => t.id === id)?.name ?? '';
+  const typeName = (id: string | null) => { const ty = s.types.find((x) => x.id === id); return ty ? typeLabel(ty) : ''; };
 
   return (
     <div className="view">
       <header className="view-head">
-        <h1>What I've spent</h1>
+        <h1>{t('What I\'ve spent')}</h1>
       </header>
 
       <div className="card total">
         <div className="row">
           <div className="grow">
-            <div className="muted">Total, in {cur}</div>
+            <div className="muted">{t('Total, in {cur}', { cur })}</div>
             <div className="total-num">{fmt(total, cur)}</div>
           </div>
           <Mascot />
         </div>
         <div className="muted">
-          {rows.length} of {s.items.length} items have a price
+          {t('{n} of {all} priced', { n: rows.length, all: s.items.length })}
         </div>
         {est > 0 && (
           <div className="flag-line">
-            <span className="dot" /> ~{fmt(est, cur)} estimated
+            <span className="dot" /> ~{fmt(est, cur)} {t('estimated')}
           </div>
         )}
         {approx > 0 && (
           <div className="flag-line">
-            <span className="dot" /> ~{fmt(approx, cur)} approx. rate
+            <span className="dot" /> ~{fmt(approx, cur)} {t('approx. rate')}
           </div>
         )}
-        {failed.length > 0 && <div className="flag-line">{failed.length} not converted</div>}
+        {failed.length > 0 && <div className="flag-line">{t('{n} not converted', { n: failed.length })}</div>}
       </div>
 
       {rows.length > 0 && (
         <div className="breakdowns">
-          <Breakdown title="Paid in each currency" rows={[...paid].sort().map(([c, v]) => [c, fmt(v, c), ''])} />
-          <Breakdown title="By type" rows={groupSum(rows, (r) => typeName(r.item.typeId)).map(([k, v, n]) => [k, fmt(v, cur), `${n}`, typeColor(s.types.find((t) => t.name === k)?.id)])} />
-          <Breakdown title="By series" rows={groupSum(rows, (r) => r.item.series).map(([k, v, n]) => [k, fmt(v, cur), `${n}`])} />
-          <Breakdown title="By source" rows={groupSum(rows, (r) => r.item.source).map(([k, v, n]) => [k, fmt(v, cur), `${n}`])} />
+          <Breakdown title={t('Paid in each currency')} rows={[...paid].sort().map(([c, v]) => [c, fmt(v, c), ''])} />
+          <Breakdown title={t('By type')} rows={groupSum(rows, (r) => typeName(r.item.typeId)).map(([k, v, n]) => [k, fmt(v, cur), `${n}`, typeColor(s.types.find((x) => typeLabel(x) === k)?.id)])} />
+          <Breakdown title={t('By series')} rows={groupSum(rows, (r) => r.item.series).map(([k, v, n]) => [k, fmt(v, cur), `${n}`])} />
+          <Breakdown title={t('By source')} rows={groupSum(rows, (r) => r.item.source).map(([k, v, n]) => [k, fmt(v, cur), `${n}`])} />
         </div>
       )}
     </div>
