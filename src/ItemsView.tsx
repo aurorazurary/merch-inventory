@@ -167,13 +167,13 @@ export function useGridZoom(ready: unknown, onPinchStart?: () => void) {
 }
 
 /** Sorting runs from a laptop (the script, or Claude in a chat), so phones don't offer it. */
-const onLaptop = typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { onEdit: (i: Item) => void; onBundle: (ids: string[]) => void; onAddBlank: () => void; onSort: () => void; onReview: () => void }) {
+export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview, onAddMany }: { onEdit: (i: Item) => void; onBundle: (ids: string[]) => void; onAddBlank: () => void; onSort: () => void; onReview: () => void; onAddMany: () => void }) {
   const s = useStore();
   const cloud = useCloud();
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
+  const [trayOpen, setTrayOpen] = useState(false);
   const [series, setSeries] = useState('');
   const [sel, setSel] = useState<Set<string> | null>(null);
   const [moving, setMoving] = useState(false);
@@ -186,7 +186,8 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   const { boxes, countIn, parent } = useBoxes();
   const { label: fromLabel } = useFrom(dock && sel ? s.items.filter((x) => sel.has(x.id)) : []);
 
-  const unsortedCount = s.items.filter(isUnsorted).length;
+  // Mass-added photos wait in the To sort tray until they have a name, series or type; the grid holds finished items only.
+  const tray = useMemo(() => s.items.filter(isUnsorted).sort((a, b) => b.createdAt - a.createdAt), [s.items]);
   const sortable = s.items.filter(needsSorting).length;
   const reviewCount = s.items.filter((i) => i.suggestion).length;
   const usedTypes = useMemo(() => s.types.filter((t) => s.items.some((i) => i.typeId === t.id)), [s.types, s.items]);
@@ -196,7 +197,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return s.items
-      .filter((i) => (type === '__unsorted' ? isUnsorted(i) : !type || i.typeId === type))
+      .filter((i) => !isUnsorted(i) && (!type || i.typeId === type))
       .filter((i) => !series || i.series === series)
       .filter((i) => {
         if (!needle) return true;
@@ -370,18 +371,42 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
             {t('Sync failed · retry')}
           </button>
         )}
-        {reviewCount > 0 && (
-          <button className="btn small primary" onClick={onReview}>
-            Review {reviewCount}
-          </button>
-        )}
-        {sortable > 0 && onLaptop && (
-          <button className="btn small" onClick={onSort}>
-            {t('Sort with AI')}
-          </button>
-        )}
-        <Mascot />
+        <button className="btn small primary" onClick={onAddMany}>
+          {t('+ Add many')}
+        </button>
       </header>
+
+      {tray.length > 0 && (
+        <section className="tray">
+          <div className="tray-head">
+            <h2>
+              {t('To sort')} <span className="count">{tray.length}</span>
+            </h2>
+            <span className="grow" />
+            {reviewCount > 0 ? (
+              <button className="btn small primary" onClick={onReview}>
+                {t('Review {n}', { n: reviewCount })}
+              </button>
+            ) : sortable > 0 ? (
+              <button className="btn small" onClick={onSort}>
+                {t('Sort with AI')}
+              </button>
+            ) : null}
+          </div>
+          <div className="tray-strip">
+            {(trayOpen ? tray : tray.slice(0, tray.length > 6 ? 5 : 6)).map((i) => (
+              <button key={i.id} type="button" className="tray-pic" aria-label={t('To sort')} onClick={() => onEdit(i)}>
+                <Photo small id={i.photoId} />
+              </button>
+            ))}
+            {tray.length > 6 && (
+              <button type="button" className="tray-pic more" onClick={() => setTrayOpen(!trayOpen)}>
+                {trayOpen ? '–' : `+${tray.length - 5}`}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
 
       {s.items.length > 0 && (
@@ -399,11 +424,6 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
                 {typeLabel(t)}
               </Tag>
             ))}
-            {unsortedCount > 0 && (
-              <Tag on={type === '__unsorted'} onClick={() => setType(type === '__unsorted' ? '' : '__unsorted')}>
-                {t('Unsorted')}
-              </Tag>
-            )}
           </div>
         </div>
       )}
@@ -417,7 +437,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
           </button>
         </div>
       ) : shown.length === 0 ? (
-        <p className="muted pad">{t('No items match.')}</p>
+        tray.length < s.items.length || q || series || type ? <p className="muted pad">{t('No items match.')}</p> : null
       ) : (
         <div ref={zoom.grid} className={zoom.className} style={zoom.style}>
           {shown.map((i) => (

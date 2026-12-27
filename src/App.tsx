@@ -31,7 +31,7 @@ function lastBox(): string | null {
 export function App() {
   const s = useStore();
   const [tab, setTab] = useState<Tab>('items');
-  const [camera, setCamera] = useState<{ containerId: string | null } | null>(null);
+  const [camera, setCamera] = useState<{ containerId: string | null; many?: boolean } | null>(null);
   const [editing, setEditing] = useState<Item | null>(null);
   const [bundle, setBundle] = useState<{ id: string | null; itemIds?: string[] } | null>(null);
   const [sorting, setSorting] = useState<'sort' | 'review' | null>(null);
@@ -55,8 +55,8 @@ export function App() {
         containerId={camera.containerId}
         onDone={(ids) => {
           setCamera(null);
-          // Open the first shot; "Save & next" then walks through the rest of the batch.
-          if (ids.length) setEditing(getState().items.find((i) => i.id === ids[0]) ?? null);
+          // A mass add lands in the To sort tray; a single shot opens straight away ("Save & next" walks a batch).
+          if (ids.length && !camera.many) setEditing(getState().items.find((i) => i.id === ids[0]) ?? null);
         }}
       />
       <Overlays />
@@ -66,7 +66,7 @@ export function App() {
   return (
     <div className="app" key={L}>
       <main>
-        {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem({ containerId: lastBox() }))} onSort={() => setSorting('sort')} onReview={() => setSorting('review')} />}
+        {tab === 'items' && <ItemsView onEdit={setEditing} onBundle={(itemIds) => setBundle({ id: null, itemIds })} onAddBlank={() => setEditing(newItem({ containerId: lastBox() }))} onSort={() => setSorting('sort')} onReview={() => setSorting('review')} onAddMany={() => setCamera({ containerId: null, many: true })} />}
         {tab === 'boxes' && <ContainersView onEdit={setEditing} onCapture={(containerId) => setCamera({ containerId })} />}
         {tab === 'money' && <MoneyView />}
         {tab === 'settings' && <SettingsView />}

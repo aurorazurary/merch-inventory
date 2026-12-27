@@ -52,4 +52,6 @@ export const ZH: Record<string, string> = {
   'Series for all ticked': '勾选的都设成这个系列', 'Tick all': '全选', 'Untick all': '全不选', Type: '种类', 'Type not set': '没选种类',
   'Found {n} in {p} photos': '{p} 张照片里找到 {n} 个', '{n} group photos cut up': '{n} 张合照已拆开',
   '{n} with nothing found': '{n} 张没认出东西', '{n} failed': '{n} 张失败', '{n} for deleted items': '{n} 个已删除',
+  '+ Add many': '+ 批量添加', 'To sort': '待整理',
+  Check: '要看看', Sure: '确定',
 };
