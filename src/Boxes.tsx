@@ -4,12 +4,24 @@ import { put, useStore } from './store';
 import type { Container, Item } from './types';
 import { Photo, Sheet, typeColor } from './ui';
 
-export type Lid = 'closed' | 'peek' | 'open';
+export type Lid = 'closed' | 'peek' | 'open' | 'shut';
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const calm = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** The cube from the Boxes tab icon, drawn bigger like a doodle; its two front flaps fold flat, stand up ("peek") or splay open. */
-const FLAPS: Record<Lid, [number, number, number, number]> = { closed: [4, -1.75, -4, -1.75], peek: [-1, -4.5, 1, -4.5], open: [-5, -2.6, 5, -2.6] };
+/**
+ * The cube from the Boxes tab icon, drawn bigger like a doodle.
+ * Like a real carton, its two flaps are hinged on OPPOSITE top edges (front-left and back-right) and meet along a seam
+ * in the middle, so closed they cover the whole top. They stand up ("peek"), swing out sideways ("open"),
+ * and "shut" is closed with a little thud.
+ */
+const A = [4, 8.5], B = [12, 5], R = [20, 8.5], C = [12, 12];
+const FLAP: Record<Lid, { l: number[]; r: number[] }> = {
+  closed: { l: [4, -1.75], r: [-4, 1.75] }, // each folds halfway across the top
+  shut: { l: [4, -1.75], r: [-4, 1.75] },
+  peek: { l: [-0.8, -4.6], r: [0.8, -4.6] }, // standing up
+  open: { l: [-1.9, -3.3], r: [3.3, -4.1] }, // swung out to the left and right
+};
+const quad = (p: number[], q: number[], v: number[]) => `M${p[0]} ${p[1]} L${q[0]} ${q[1]} L${q[0] + v[0]} ${q[1] + v[1]} L${p[0] + v[0]} ${p[1] + v[1]} Z`;
 export function BoxArt({ id, lid = 'closed' }: { id: string | null; lid?: Lid }) {
   if (id === null)
     return (
@@ -18,18 +30,17 @@ export function BoxArt({ id, lid = 'closed' }: { id: string | null; lid?: Lid })
       </svg>
     );
   const col = typeColor(id);
-  const [vx, vy, wx, wy] = FLAPS[lid];
-  const left = `M4 8.5 L12 12 L${12 + vx} ${12 + vy} L${4 + vx} ${8.5 + vy} Z`;
-  const right = `M12 12 L20 8.5 L${20 + wx} ${8.5 + wy} L${12 + wx} ${12 + wy} Z`;
+  const f = FLAP[lid];
   return (
     <svg className={`boxart ${lid}`} viewBox="-3 -3 30 26" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
       {/* colour laid on slightly off the lines, like marker over a sketch */}
       <path d="M4 8.5 12 12 20 8.5V15.5L12 19 4 15.5Z" fill={col} stroke="none" transform="translate(0.7 0.6)" />
       <path className="box-inside" d="M4 8.5 12 5 20 8.5 12 12Z" fill="currentColor" stroke="none" />
       <path d="M3.8 8.6 12 4.9 20.2 8.5" />
-      <path d="M4 8.3 3.9 15.6 12.1 19.1 20.1 15.4 20 8.3M12 12.1V19.2" />
-      <path className="flap" d={left} fill={col} />
-      <path className="flap" d={right} fill={col} />
+      {/* back flap first, so the box front sits in front of it */}
+      <path className="flap" d={quad(B, R, f.r)} fill={col} />
+      <path d="M4 8.3 3.9 15.6 12.1 19.1 20.1 15.4 20 8.3M12 12.1V19.2M4 8.5 12 12 20 8.5" />
+      <path className="flap" d={quad(A, C, f.l)} fill={col} />
     </svg>
   );
 }
@@ -124,13 +135,13 @@ export function Held({ items, dropping }: { items: Item[]; dropping?: boolean })
 /** Moves the items in with a little show: the lid opens, they drop in, the lid shuts. */
 export async function dropInto(items: Item[], boxId: string | null, setLid: (l: Lid) => void, setDropping: (b: boolean) => void) {
   const fast = calm();
-  setLid('open');
-  await wait(fast ? 0 : 220);
-  setDropping(true);
-  await wait(fast ? 0 : 420);
-  setLid('closed');
-  for (const i of items) if ((i.containerId ?? null) !== boxId) await put('items', { ...i, containerId: boxId });
+  setLid('open'); // flaps swing out
   await wait(fast ? 0 : 380);
+  setDropping(true); // a little hop, then the items fall in through the top
+  await wait(fast ? 0 : 640);
+  setLid('shut'); // flaps fold back, the box gives a small thud
+  for (const i of items) if ((i.containerId ?? null) !== boxId) await put('items', { ...i, containerId: boxId });
+  await wait(fast ? 0 : 450);
 }
 
 /** Move sheet: tap a box and the items float over to it; Move drops them in. */

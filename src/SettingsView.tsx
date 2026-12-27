@@ -185,12 +185,13 @@ export function SettingsView() {
   const groups = [...new Set(s.types.map((t) => t.group))].sort();
 
   return (
-    <div className="view">
+    <div className="view settings">
       <header className="view-head">
         <h1>Settings</h1>
       </header>
 
       <section>
+        <h3>Money</h3>
         <Field label="Show totals in">
           <CurrencySelect value={s.settings.totalCurrency} onChange={(c) => saveSettings({ totalCurrency: c })} />
         </Field>
@@ -204,7 +205,7 @@ export function SettingsView() {
         <h3>Types of goods</h3>
         {groups.map((g) => (
           <div key={g} className="type-group">
-            <div className="muted">{g}</div>
+            <div className="field-label">{g}</div>
             <div className="tags">
               {s.types.filter((t) => t.group === g).map((t) => {
                 const used = s.items.filter((i) => i.typeId === t.id).length;

@@ -108,7 +108,8 @@ input[type="checkbox"] { width: 18px; min-height: 18px; height: 18px; accent-col
 .hint { font-size: 12px; color: var(--muted); }
 .check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
 .seg { display: inline-flex; gap: 14px; align-self: flex-start; }
-.seg button { border: 0; background: none; color: var(--muted); padding: 4px 2px; font-size: 14px; font-weight: 700; }
+.seg button { border: 0; background: none; color: var(--ink); padding: 4px 2px; font-size: 15px; font-weight: 500; }
+.seg button.on { font-weight: 800; }
 .seg button.on { --mk: var(--butter); color: var(--ink); background: linear-gradient(transparent 56%, var(--mk) 56%, var(--mk) 90%, transparent 90%); }
 .note { color: var(--danger); font-weight: 700; margin: 8px 0 12px; }
 .note .field { margin: 0; flex: 1; }
@@ -352,7 +353,7 @@ button.list-row { font-weight: 800; }
 
 
 
-.boxart .flap { transition: d 0.4s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.boxart .flap { transition: d 0.38s cubic-bezier(0.3, 1.35, 0.5, 1); }
 .boxart .box-inside { opacity: 0; transition: opacity 0.2s; }
 .boxart:is(.peek, .open) .box-inside { opacity: 0.22; }
 .box-tile.on .boxart { animation: box-hop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
@@ -374,8 +375,17 @@ button.list-row { font-weight: 800; }
 .held-card .photo { height: 100%; }
 .held-n { position: absolute; z-index: 4; right: -10px; top: -10px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 99px; background: var(--ink); color: #fff; font-weight: 800; font-size: 13px; display: grid; place-items: center; }
 @keyframes swing { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
-.held-swing.dropping { animation: drop-in 0.42s cubic-bezier(0.5, 0, 0.9, 0.5) forwards; }
-@keyframes drop-in { from { transform: translateY(0) scale(1); opacity: 1; } to { transform: translateY(62px) scale(0.35); opacity: 0; } }
+.held-swing.dropping { transform-origin: 50% 100%; animation: drop-in 0.56s forwards; }
+/* stop swinging, hop up a touch, then fall in through the open top, shrinking as it goes in */
+@keyframes drop-in {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  28% { transform: translateY(-12px) scale(1.04); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.4); }
+  80% { opacity: 1; }
+  100% { transform: translateY(var(--fall, 58px)) scale(0.28); opacity: 0; }
+}
+.boxart.shut { transform-origin: 50% 90%; animation: thud 0.42s cubic-bezier(0.3, 1.5, 0.5, 1); }
+@keyframes thud { 30% { transform: scale(1.07, 0.9); } 65% { transform: scale(0.97, 1.04); } }
+.drag-ghost .held-swing.dropping { --fall: 46px; }
 
 /* hold an item still a little longer: the boxes come up, drag it into one */
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-height: 52dvh; overflow: hidden; padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
@@ -400,3 +410,13 @@ button.list-row { font-weight: 800; }
   background: rgb(93 64 55 / 0.72); color: #fffdf7; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); pointer-events: none; animation: tip-in 0.18s ease-out; }
 .box-tip b { font-size: 14px; }
 @keyframes tip-in { from { opacity: 0; transform: translate(-50%, 4px); } }
+
+/* Settings: three clear levels without boxes. Section title (big, handwritten, marked) > small-caps label > the value or options in plain ink. */
+.settings section { padding: 6px 0 10px; }
+.settings section + section { margin-top: 26px; }
+.settings h3 { --mk: var(--butter); display: inline-block; font-size: 28px; margin: 14px 0 14px; padding: 0 6px 0 2px; background: linear-gradient(transparent 52%, var(--mk) 52%, var(--mk) 88%, transparent 88%); }
+.settings .field-label { font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.settings .field { margin-bottom: 18px; }
+.settings :is(input, select) { font-size: 16px; }
+.settings .type-group { margin-top: 12px; }
+.settings .type-group .field-label { display: block; margin-bottom: 6px; }
