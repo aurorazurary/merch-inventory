@@ -430,9 +430,11 @@ button.list-row { font-weight: 800; }
 
 /* Undo after a big one-tap change; floats over the list, so it may be a bubble */
 .toast { position: fixed; left: 50%; bottom: calc(126px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 45;
-  display: flex; align-items: center; gap: 14px; padding: 4px 6px 4px 16px; border-radius: 14px; white-space: nowrap;
-  background: rgb(93 64 55 / 0.9); color: #fffdf7; font-weight: 700; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: tip-in 0.2s ease-out; }
-.toast .btn { color: #fffdf7; --mk: rgb(139 229 209 / 0.6); background: linear-gradient(transparent 62%, var(--mk) 62%, var(--mk) 86%, transparent 86%) 0 50% / 100% 1.4em no-repeat; }
+  display: flex; align-items: center; padding: 0 4px 0 18px; min-height: 48px; border-radius: 16px; white-space: nowrap;
+  background: #4a332c; color: #f3e6dc; font-size: 15px; font-weight: 600;
+  border: 2px solid #fffdf7; box-shadow: 0 6px 18px rgb(40 25 20 / 0.35); animation: tip-in 0.2s ease-out; }
+.toast .btn { margin-left: 14px; padding: 0 16px; min-height: 44px; border-left: 1.5px solid rgb(255 253 247 / 0.3); border-radius: 0;
+  color: #9ff0de; font-weight: 800; font-size: 16px; background: none; }
 .ask-back { z-index: 60; align-items: flex-end; }
 .ask { width: min(420px, 100%); margin: 0 auto; padding: 18px 18px calc(14px + env(safe-area-inset-bottom)); background: var(--surface); border-top: var(--bw) solid var(--line); border-radius: 22px 22px 0 0; }
 .ask p { margin: 0 0 10px; font: 700 26px var(--hfont); color: var(--heading); }
