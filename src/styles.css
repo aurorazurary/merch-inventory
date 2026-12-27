@@ -30,10 +30,10 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* the dots stay still; the page scrolls over them */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-image: var(--paper-image); background-size: var(--paper-size); }
 body {
   background-color: var(--bg);
-  background-image: var(--paper-image);
-  background-size: var(--paper-size);
   color: var(--text);
   font: 15px/1.45 Nunito, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans", "Noto Sans CJK SC", sans-serif;
   -webkit-tap-highlight-color: transparent;
@@ -121,7 +121,14 @@ input[type="checkbox"] { width: 18px; min-height: 18px; height: 18px; accent-col
 /* items */
 .filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .filters input { flex: 1 1 160px; min-width: 0; }
-.filters select { flex: 0 1 150px; width: auto; }
+.filters .pick { flex: 0 1 auto; }
+/* in-app choice: looks like a field line with a chevron; opens a list sheet */
+.pick { display: inline-flex; align-items: center; min-height: 44px; min-width: 0; max-width: 100%; padding: 6px 24px 6px 2px; border: 0; border-bottom: var(--bw) solid var(--line); border-radius: 0; text-align: left;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%235d4037' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5'/%3E%3C/svg%3E") no-repeat right 4px center; }
+.pick-list { display: flex; flex-direction: column; }
+.pick-list button { min-height: 48px; padding: 8px 4px; border: 0; border-bottom: 1.5px solid var(--soft-line); background: none; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
+.pick-list button.on { font-weight: 800; }
+.pick-list button.on::before { content: "✓ "; color: var(--teal-700); }
 .filters .labels { flex: 1 1 100%; }
 .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--card, 150px), 100%), 1fr)); gap: 14px; touch-action: pan-y; }
 .item-grid.small { gap: 10px; }
@@ -244,24 +251,6 @@ button.list-row { font-weight: 800; }
 .shutter:active { transform: scale(0.94); }
 .btn.on-dark { color: #73dfd7; background: transparent; border-color: transparent; box-shadow: none; }
 .btn.on-dark-solid { color: #73dfd7; }
-
-/* look settings + cut-out editor */
-.sticker-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin: 10px 0 14px; }
-.sticker { width: 92px; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
-.sticker-pic { position: relative; height: 92px; border-radius: 14px; display: grid; place-items: center; overflow: hidden; }
-.sticker-pic img { max-width: 80%; max-height: 80%; object-fit: contain; }
-.sticker-pic button { position: absolute; top: 0; right: 0; width: 40px; height: 40px; border: 0; background: none; padding: 0; line-height: 1; font-weight: 800; font-size: 18px; color: var(--danger); }
-.sticker .btn.on { --mk: var(--aqua-300); background: linear-gradient(transparent 56%, var(--mk) 56%, var(--mk) 90%, transparent 90%); }
-.slider { gap: 10px; }
-.slider input[type="range"] { min-height: 30px; padding: 0; border: 0; background: transparent; accent-color: var(--teal-700); box-shadow: none; }
-.status { min-height: 20px; margin: 10px 0 6px; }
-.cutout-stage { display: grid; place-items: center; border: var(--bw) solid var(--line); border-radius: 16px; overflow: hidden;
-  background: repeating-conic-gradient(#fff 0 25%, #e9e2d6 0 50%) 0 0 / 20px 20px; }
-.cutout-canvas { display: block; max-width: 100%; max-height: 46dvh; touch-action: none; cursor: crosshair; }
-
-/* With my own pictures behind everything, text that sits straight on the paper gets a cream halo so it stays readable. */
-:root[data-paper="stickers"] :is(main, .sheet-head, .sheet-body) { text-shadow: 0 0 2px var(--bg), 0 0 4px var(--bg), 0 0 7px var(--bg), 0 0 10px var(--bg); }
-:root[data-paper="stickers"] :is(.card, .btn, .help, .tag, .seg, .note, .count, .actionbar, input, select, textarea) { text-shadow: none; }
 
 /* Spent: on a wide screen the breakdown boxes sit side by side instead of stretching across */
 @media (min-width: 640px) {

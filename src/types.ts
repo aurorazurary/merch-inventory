@@ -92,13 +92,13 @@ export interface Bundle extends Synced {
 /** How the paper behind everything looks, and my own pictures used as decoration. */
 export interface Look {
   pattern: 'dots' | 'none' | 'stickers';
-  /** Photo ids of my cut-out pictures, repeated across the background when pattern is 'stickers'. */
+  /** Left from the removed "My pictures" background; no longer used. */
   stickers: string[];
   /** Sticker size in px. */
   size: number;
   /** 0.1 (faint) to 1 (full colour). */
   strength: number;
-  /** One of my pictures shown in place of the box mascot. */
+  /** No longer used. */
   mascotId: string | null;
 }
 

@@ -5,7 +5,7 @@ import { isUnsorted, needsSorting } from './sorting';
 import { put, putMany, removeMany, saveSettings, useStore } from './store';
 import type { Item } from './types';
 import { BoxTile, Held, MoveSheet, dropInto, useBoxes, useFrom, type Lid } from './Boxes';
-import { ask, Mascot, toast, Photo, Tag, typeColor } from './ui';
+import { ask, Mascot, Pick, toast, Photo, Tag, typeColor } from './ui';
 
 /** True while two fingers are on the grid, so a pinch never turns into a hold. */
 let pinching = false;
@@ -387,12 +387,7 @@ export function ItemsView({ onEdit, onBundle, onAddBlank, onSort, onReview }: { 
         <div className="filters">
           <input type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
           {seriesList.length > 0 && (
-            <select value={series} onChange={(e) => setSeries(e.target.value)} aria-label="Series">
-              <option value="">All series</option>
-              {seriesList.map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
+            <Pick label="Series" empty="All series" value={series} options={seriesList} onChange={setSeries} />
           )}
           <div className="chips labels">
             <button type="button" className={`chip ${!type ? 'on' : ''}`} onClick={() => setType('')}>

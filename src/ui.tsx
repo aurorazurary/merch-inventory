@@ -34,8 +34,6 @@ export function usePhotoUrl(id: string | null): string | null {
 }
 
 export function Mascot() {
-  const mine = usePhotoUrl(useStore().settings.look.mascotId);
-  if (mine) return <img className="mascot mine" src={mine} alt="" />;
   return (
     <svg className="mascot" viewBox="0 0 100 100" aria-hidden stroke="currentColor" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round">
       <rect x="12" y="24" width="76" height="62" rx="18" fill="#73dfd7" />
@@ -169,6 +167,44 @@ export function Sheet(p: { title: string; onClose: () => void; children: ReactNo
         {p.footer && <footer className="sheet-foot">{p.footer}</footer>}
       </div>
     </div>
+  );
+}
+
+/** A choice drawn in the app's own look: a field-like button that opens a list. With `add`, a new value can be typed in. */
+export function Pick(p: { value: string; options: string[]; onChange: (v: string) => void; label: string; empty?: string; add?: string }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const pick = (v: string) => {
+    p.onChange(v);
+    setOpen(false);
+    setTyped('');
+  };
+  const all: [string, string][] = [...(p.empty !== undefined ? ([['', p.empty]] as [string, string][]) : []), ...p.options.map((o): [string, string] => [o, o])];
+  return (
+    <>
+      <button type="button" className="pick" aria-label={p.label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <span className={p.value ? '' : 'muted'}>{p.value || p.empty || p.label}</span>
+      </button>
+      {open && (
+        <Sheet title={p.label} onClose={() => setOpen(false)}>
+          <div className="pick-list">
+            {all.map(([v, l]) => (
+              <button key={v || '__empty'} type="button" className={v === p.value ? 'on' : ''} aria-pressed={v === p.value} onClick={() => pick(v)}>
+                {l}
+              </button>
+            ))}
+          </div>
+          {p.add !== undefined && (
+            <div className="row top-gap">
+              <input className="grow" placeholder={p.add} aria-label={p.add} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed.trim() && pick(typed.trim())} />
+              <button className="btn" disabled={!typed.trim()} onClick={() => pick(typed.trim())}>
+                Use
+              </button>
+            </div>
+          )}
+        </Sheet>
+      )}
+    </>
   );
 }
 

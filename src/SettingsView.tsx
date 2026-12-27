@@ -1,44 +1,18 @@
 import { cloudEnabled, signIn, signOut, signUp, syncNow, useCloud } from './cloud';
 import { useState } from 'react';
-import { CutoutEditor } from './CutoutEditor';
-import { deletePhoto, exportBackup, getState, importBackup, put, remove, savePhotoRaw, saveSettings, uid, useStore } from './store';
+import { exportBackup, getState, importBackup, put, remove, saveSettings, uid, useStore } from './store';
 import type { Look } from './types';
-import { CurrencySelect, Field, typeColor, usePhotoUrl, Tag } from './ui';
+import { CurrencySelect, Field, Pick, typeColor, Tag } from './ui';
 
 const PATTERNS: [Look['pattern'], string][] = [
   ['dots', 'Dots'],
   ['none', 'Plain'],
-  ['stickers', 'My pictures'],
 ];
-
-function StickerThumb({ id, look, set }: { id: string; look: Look; set: (p: Partial<Look>) => void }) {
-  const url = usePhotoUrl(id);
-  const isMascot = look.mascotId === id;
-  return (
-    <div className="sticker">
-      <div className="sticker-pic">
-        {url && <img src={url} alt="" />}
-        <button
-          aria-label="Remove picture"
-          onClick={async () => {
-            set({ stickers: look.stickers.filter((x) => x !== id), mascotId: isMascot ? null : look.mascotId });
-            await deletePhoto(id);
-          }}
-        >
-          ×
-        </button>
-      </div>
-      <button className={`btn small ${isMascot ? 'on' : ''}`} aria-pressed={isMascot} onClick={() => set({ mascotId: isMascot ? null : id })}>
-        {isMascot ? 'Mascot ✓' : 'As mascot'}
-      </button>
-    </div>
-  );
-}
 
 function LookSection() {
   const { look } = useStore().settings;
-  const [picked, setPicked] = useState<File | null>(null);
   const set = (p: Partial<Look>) => saveSettings({ look: { ...getState().settings.look, ...p } });
+  const cur = look.pattern === 'none' ? 'none' : 'dots';
   return (
     <section>
       <h3>Look</h3>
@@ -46,58 +20,12 @@ function LookSection() {
         <span className="field-label">Background</span>
         <div className="seg">
           {PATTERNS.map(([v, label]) => (
-            <button key={v} type="button" className={look.pattern === v ? 'on' : ''} aria-pressed={look.pattern === v} onClick={() => set({ pattern: v })}>
+            <button key={v} type="button" className={cur === v ? 'on' : ''} aria-pressed={cur === v} onClick={() => set({ pattern: v })}>
               {label}
             </button>
           ))}
         </div>
       </div>
-
-      <span className="field-label">My pictures</span>
-      <div className="sticker-row">
-        {look.stickers.map((id) => (
-          <StickerThumb key={id} id={id} look={look} set={set} />
-        ))}
-        <label className="btn">
-          + Add picture
-          <input
-            type="file"
-            accept="image/*"
-            hidden
-            onChange={(e) => {
-              setPicked(e.target.files?.[0] ?? null);
-              e.target.value = '';
-            }}
-          />
-        </label>
-      </div>
-
-      {look.pattern === 'stickers' && look.stickers.length > 0 && (
-        <>
-          <label className="row slider">
-            <span className="field-label">Size</span>
-            <input type="range" min="28" max="120" value={look.size} onChange={(e) => set({ size: Number(e.target.value) })} />
-          </label>
-          <label className="row slider">
-            <span className="field-label">Strength</span>
-            <input type="range" min="10" max="100" value={Math.round(look.strength * 100)} onChange={(e) => set({ strength: Number(e.target.value) / 100 })} />
-          </label>
-        </>
-      )}
-
-      {picked && (
-        <CutoutEditor
-          file={picked}
-          onClose={() => setPicked(null)}
-          onSave={async (png) => {
-            const id = await savePhotoRaw(png);
-            const cur = getState().settings.look;
-            // The first picture switches the background over, so the result is visible straight away.
-            await set({ stickers: [...cur.stickers, id], pattern: cur.stickers.length ? cur.pattern : 'stickers' });
-            setPicked(null);
-          }}
-        />
-      )}
     </section>
   );
 }
@@ -221,7 +149,7 @@ export function SettingsView() {
         ))}
         <div className="row top-gap">
           <input className="grow" placeholder="New type" aria-label="New type name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input placeholder="Group" aria-label="Group" list="set-groups" value={group} onChange={(e) => setGroup(e.target.value)} />
+          <Pick label="Group" value={group} options={groups} onChange={setGroup} add="New group" />
           <button
             className="btn"
             disabled={!name.trim()}
@@ -232,7 +160,6 @@ export function SettingsView() {
           >
             Add
           </button>
-          <datalist id="set-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
         </div>
       </section>
 
