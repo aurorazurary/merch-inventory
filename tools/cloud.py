@@ -125,7 +125,7 @@ def push_results(cloud, results, model):
         if not rec:
             continue
         data = rec["data"]
-        data["sortResult"] = {"model": model, "objects": r.get("objects", []), "at": now, **({"error": r["error"]} if r.get("error") else {})}
+        data["sortResult"] = {"model": model, "turn": r.get("turn", 0), "objects": r.get("objects", []), "at": now, **({"error": r["error"]} if r.get("error") else {})}
         data["updatedAt"] = max(now, rec["updated_at"] + 1)
         rows.append({"tbl": "items", "id": r["id"], "data": data, "updated_at": data["updatedAt"], "deleted": False})
     cloud.push(rows)

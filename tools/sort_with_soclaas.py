@@ -12,6 +12,12 @@ gateway, SoClaaS, model qwen3-vl:32b) and asks for every item in the photo: wher
 what it is, which series and character. Photos with several items are cut into separate
 items when the results are imported.
 
+Getting things upright (needs Pillow, `pip install pillow`; without it only step 2 runs):
+  1. the whole photo is checked once and turned the right way up,
+  2. the items are found on the upright photo,
+  3. each item is cut out and checked again on its own, since items in one shot can lie
+     in different directions (figures in bags, things knocked over).
+
 The key is read from the SOCLAAS_API_KEY environment variable, or from a .env file given
 with --env. It is never written anywhere. Standard library only; Python 3.9+.
 """
@@ -42,11 +48,75 @@ For each item give:
 - "pokemon": the Pokémon's English name if a Pokémon is shown, otherwise "".
 - "name": a short label for the item, e.g. "Mio birthday badge".
 - "confidence": 0 to 1, how sure you are about series and character together.
-- "turn": how many degrees the item must be turned clockwise to stand upright: 0, 90, 180 or 270.
 Read any printed text (logos, names, Japanese or Chinese) as clues. Use "" when you do not know; do not guess wildly.
 
 Reply with a JSON array only, no other text:
-[{{"bbox_2d":[...],"type":"...","series":"...","character":"...","pokemon":"","name":"...","confidence":0.8,"turn":0}}]"""
+[{{"bbox_2d":[...],"type":"...","series":"...","character":"...","pokemon":"","name":"...","confidence":0.8}}]"""
+
+# Asking "which way is up?" about one picture gets poor answers. Showing the same picture turned four ways and asking
+# which one is upright works much better, and asking twice and only acting when both answers agree avoids most mistakes.
+TURN_WHOLE = """These four pictures are the SAME photo of a collector's goods, turned four different ways.
+In which picture are most of the items upright: faces and heads at the top, feet and bases at the bottom, printed text readable?
+Reply with the picture's number only: 1, 2, 3 or 4."""
+
+TURN_ONE = """These four pictures show the SAME collectible item (a figure, plush, badge or similar, maybe inside a clear bag),
+each turned a different way. In which picture does the item stand upright, the way it is displayed on a shelf:
+head and face at the top, feet or base at the bottom?
+Reply with the picture's number only: 1, 2, 3 or 4."""
+
+try:
+    from PIL import Image  # optional: only for turning photos and cutting items out for the second check
+except ImportError:
+    Image = None
+
+
+def to_img(data_url):
+    import base64, io
+    return Image.open(io.BytesIO(base64.b64decode(data_url.split(",", 1)[1]))).convert("RGB")
+
+
+def to_url(img, max_side=1280):
+    import base64, io
+    img = img.copy()
+    img.thumbnail((max_side, max_side))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=88)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def turned(img, turn):
+    """Turn clockwise by 0/90/180/270 degrees (Pillow turns the other way, hence the minus)."""
+    return img.rotate(-turn, expand=True) if turn % 360 else img
+
+
+def four_ways(img):
+    """The picture turned 0, 90, 180 and 270 degrees clockwise, numbered 1-4 in a 2x2 grid."""
+    from PIL import ImageDraw, ImageFont
+    img = img.copy()
+    img.thumbnail((360, 360))
+    grid = Image.new("RGB", (800, 840), "white")
+    d = ImageDraw.Draw(grid)
+    try:
+        font = ImageFont.truetype("arial.ttf", 28)
+    except OSError:
+        font = None
+    for k, t in enumerate((0, 90, 180, 270)):
+        cell = turned(img, t)
+        x, y = (k % 2) * 400, (k // 2) * 420
+        grid.paste(cell, (x + 20 + (360 - cell.width) // 2, y + 50 + (360 - cell.height) // 2))
+        d.text((x + 10, y + 8), str(k + 1), fill="black", font=font)
+    return grid
+
+
+def which_way_up(base, key, model, prompt, img):
+    """Degrees to turn clockwise. Asked twice; anything but two matching answers means leave it as it is."""
+    url = to_url(four_ways(img), 800)
+    picks = []
+    for _ in range(2):
+        text = re.sub(r"<think>.*?</think>", "", ask(base, key, model, prompt, url, timeout=240, max_tokens=6000), flags=re.S)
+        m = re.search(r"\b([1-4])\b", text)
+        picks.append(int(m.group(1)) if m else None)
+    return (picks[0] - 1) * 90 if picks[0] and picks[0] == picks[1] else 0
 
 
 def load_env(path):
@@ -57,11 +127,11 @@ def load_env(path):
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-def ask(base, key, model, prompt, photo, timeout=180):
+def ask(base, key, model, prompt, photo, timeout=180, max_tokens=1500):
     body = {
         "model": model,
         "temperature": 0.1,
-        "max_tokens": 1500,
+        "max_tokens": max_tokens,
         "messages": [{"role": "user", "content": [
             {"type": "text", "text": prompt},
             {"type": "image_url", "image_url": {"url": photo}},
@@ -73,7 +143,7 @@ def ask(base, key, model, prompt, photo, timeout=180):
         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)["choices"][0]["message"]["content"]
+        return json.load(r)["choices"][0]["message"].get("content") or ""
 
 
 def parse(text):
@@ -108,14 +178,10 @@ def clean(obj, type_names):
     except (TypeError, ValueError):
         conf = 0.5
     s = lambda k: str(obj.get(k) or "").strip()
-    try:
-        turn = int(round(float(obj.get("turn") or 0) / 90)) % 4 * 90
-    except (TypeError, ValueError):
-        turn = 0
     return {
         "box": [round(x1 / 1000, 4), round(y1 / 1000, 4), round(x2 / 1000, 4), round(y2 / 1000, 4)],
         "name": s("name"), "series": s("series"), "character": s("character"), "pokemon": s("pokemon"),
-        "type": type_name, "newType": new_type, "confidence": round(conf, 2), "turn": turn,
+        "type": type_name, "newType": new_type, "confidence": round(conf, 2), "turn": 0,
     }
 
 
@@ -165,8 +231,26 @@ def main():
         for attempt in range(3):
             try:
                 t0 = time.time()
-                objs = [clean(o, type_names) for o in parse(ask(base, key, args.model, prompt, it["photo"])) if isinstance(o, dict)]
-                return {"id": it["id"], "objects": objs, "seconds": round(time.time() - t0, 1)}
+                photo, whole = it["photo"], 0
+                img = to_img(photo) if Image else None
+                if img is not None:
+                    # 1. the whole photo the right way up first
+                    whole = which_way_up(base, key, args.model, TURN_WHOLE, img)
+                    if whole:
+                        img = turned(img, whole)
+                        photo = to_url(img)
+                # 2. find the items on the upright photo
+                objs = [clean(o, type_names) for o in parse(ask(base, key, args.model, prompt, photo)) if isinstance(o, dict)]
+                # 3. each item cut out and checked on its own
+                if img is not None:
+                    W, H = img.size
+                    for o in objs:
+                        x1, y1, x2, y2 = o["box"]
+                        if (x2 - x1) * W < 16 or (y2 - y1) * H < 16:
+                            continue
+                        crop = img.crop((int(x1 * W), int(y1 * H), int(x2 * W), int(y2 * H)))
+                        o["turn"] = which_way_up(base, key, args.model, TURN_ONE, crop)
+                return {"id": it["id"], "turn": whole, "objects": objs, "seconds": round(time.time() - t0, 1)}
             except urllib.error.HTTPError as e:
                 err = f"HTTP {e.code}"
                 if e.code in (401, 403):
@@ -180,7 +264,7 @@ def main():
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         for n, r in enumerate(pool.map(one, items), 1):
             results.append(r)
-            what = r.get("error") or ", ".join(f'{o["type"] or "?"}: {o["character"] or o["name"] or "?"}' for o in r["objects"]) or "nothing found"
+            what = (f"photo turned {r['turn']}°; " if r.get("turn") else "") + (r.get("error") or ", ".join(f'{o["type"] or "?"}: {o["character"] or o["name"] or "?"}' for o in r["objects"]) or "nothing found")
             print(f"  [{n}/{len(items)}] {len(r['objects'])} item(s) - {what}")
 
     found = sum(len(r["objects"]) for r in results)
