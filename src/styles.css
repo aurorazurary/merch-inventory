@@ -411,11 +411,11 @@ button.list-row { font-weight: 800; }
 @keyframes tip-in { from { opacity: 0; transform: translate(-50%, 4px); } }
 
 /* Settings: three clear levels without boxes. Section title (big, handwritten, marked) > small-caps label > the value or options in plain ink. */
-.settings section { padding: 6px 0 10px; }
-.settings section + section { margin-top: 26px; }
-.settings h3 { --mk: var(--butter); display: inline-block; font-size: 28px; margin: 14px 0 14px; padding: 0 6px 0 2px; background: linear-gradient(transparent 52%, var(--mk) 52%, var(--mk) 88%, transparent 88%); }
+.settings section { padding: 0; }
+.settings section + section { margin-top: 10px; }
+.settings h3 { --mk: var(--butter); display: inline-block; font-size: 28px; margin: 6px 0 6px; padding: 0 6px 0 2px; background: linear-gradient(transparent 52%, var(--mk) 52%, var(--mk) 88%, transparent 88%); }
 .settings .field-label { font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.settings .field { margin-bottom: 18px; }
+.settings .field { margin-bottom: 12px; }
 .settings :is(input, select) { font-size: 16px; }
 .settings .type-group { margin-top: 12px; }
 .settings .type-group .field-label { display: block; margin-bottom: 6px; }
