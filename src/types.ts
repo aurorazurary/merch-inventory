@@ -51,7 +51,10 @@ export interface Item extends Synced {
   /** Pokémon name, if any. #23 Rotom Phone Dex sorts the shared items by this field. */
   pokemon: string;
   typeId: string | null;
+  /** The cover photo, shown on cards. */
   photoId: string | null;
+  /** More photos of the same item (the cover isn't repeated here). */
+  photos?: string[];
   containerId: string | null;
   notes: string;
   price: Price | null;

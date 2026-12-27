@@ -128,6 +128,19 @@ if (typeof window !== 'undefined') {
     else backStack[backStack.length - 1]?.current();
   });
 }
+// Picks pop only when tapped: the class goes on right after the tap, never on a page that just opened.
+if (typeof document !== 'undefined')
+  document.addEventListener('click', (e) => {
+    const el = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('.box-tile, .chip:not(.label)');
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.classList.remove('pop');
+      void el.offsetWidth;
+      el.classList.add('pop');
+      setTimeout(() => el.classList.remove('pop'), 450);
+    });
+  });
+
 export function useBack(onBack: () => void) {
   const ref = useRef(onBack);
   ref.current = onBack;
@@ -298,6 +311,7 @@ export function Tag({ children, color, on, small, onClick }: { children: ReactNo
   const ref = useRef<HTMLElement>(null);
   const [w, setW] = useState(0);
   const [H, setH] = useState(0);
+  const [pop, setPop] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -323,7 +337,7 @@ export function Tag({ children, color, on, small, onClick }: { children: ReactNo
   );
   if (onClick)
     return (
-      <button ref={ref as React.RefObject<HTMLButtonElement>} type="button" className={`chip label ${on ? 'on' : ''}`} aria-pressed={!!on} onClick={onClick}>
+      <button ref={ref as React.RefObject<HTMLButtonElement>} type="button" className={`chip label ${on ? 'on' : ''} ${pop ? 'pop' : ''}`} aria-pressed={!!on} onClick={() => { setPop(true); setTimeout(() => setPop(false), 400); onClick(); }}>
         {shape}
         {children}
       </button>

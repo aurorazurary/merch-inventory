@@ -200,10 +200,11 @@ export async function purgeDeletedPhotos(): Promise<string[]> {
   const live = new Set<string>();
   const old: string[] = [];
   for (const t of TABLES)
-    for (const r of (await allRecords(t)) as { deletedAt?: number; photoId?: string | null }[]) {
-      if (!r.photoId) continue;
-      if (!r.deletedAt) live.add(r.photoId);
-      else if (Date.now() - r.deletedAt > WEEK && !purged.has(r.photoId)) old.push(r.photoId);
+    for (const r of (await allRecords(t)) as { deletedAt?: number; photoId?: string | null; photos?: string[] }[]) {
+      for (const pid of photoIdsOf(r)) {
+        if (!r.deletedAt) live.add(pid);
+        else if (Date.now() - r.deletedAt > WEEK && !purged.has(pid)) old.push(pid);
+      }
     }
   const out = old.filter((id) => !live.has(id));
   for (const id of out) {
@@ -313,6 +314,30 @@ export async function deletePhoto(id: string) {
   const u = await urls.get(id);
   if (u) URL.revokeObjectURL(u);
   urls.delete(id);
+}
+
+/** Every photo a record uses: the cover plus any extra photos. */
+export function photoIdsOf(r: { photoId?: string | null; photos?: string[] }): string[] {
+  return [r.photoId, ...(r.photos ?? [])].filter((x): x is string => !!x);
+}
+
+/** A copy of the photo turned 90° clockwise (see-through cut-outs stay see-through). Returns the new photo's id. */
+export async function turnPhoto(id: string): Promise<string | null> {
+  const full = (await (await dbp).get('photos', id)) as { blob: Blob } | undefined;
+  if (!full) return null;
+  const bmp = await createImageBitmap(full.blob);
+  const c = Object.assign(document.createElement('canvas'), { width: bmp.height, height: bmp.width });
+  const g = c.getContext('2d')!;
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate(Math.PI / 2);
+  g.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+  bmp.close();
+  const type = full.blob.type === 'image/png' ? 'image/png' : 'image/jpeg';
+  const blob = await new Promise<Blob | null>((res) => c.toBlob(res, type, 0.9));
+  if (!blob) return null;
+  const nid = uid();
+  await (await dbp).put('photos', { id: nid, blob });
+  return nid;
 }
 
 // ---------- thumbnails: grids show a ~400px copy, so 600 cards don't decode 600 full photos ----------

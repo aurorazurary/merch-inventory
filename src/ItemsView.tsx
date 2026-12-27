@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { syncNow, useCloud } from './cloud';
 import { containerPath, fmt, itemCost } from './money';
 import { isUnsorted, needsSorting } from './sorting';
@@ -60,8 +60,10 @@ export function ItemCard({ item, selected, onClick, onLongPress, noWhere }: { it
     <button className={`card item ${selected ? 'selected' : ''}`} data-item={item.id} onClick={onClick} {...press}>
       <Photo small id={item.photoId} tint={type ? typeColor(type.id) : undefined} />
       <div className="item-body">
+        {/* the character comes first; the series and the box only on cards big enough to read them */}
         <div className="item-name">{item.name || item.character || (sug ? sug.character || sug.name || 'To review' : unsorted ? 'Unsorted' : (type?.name ?? 'Unnamed'))}</div>
-        <div className="muted clip">{[item.series, item.name ? item.character : ''].filter(Boolean).join(' · ') || (sug ? 'Waiting for review' : unsorted ? 'Tap to fill in' : '')}</div>
+        {item.name && item.character && <div className="muted item-char">{item.character}</div>}
+        {item.series && <div className="muted item-series">{item.series}</div>}
         <div className="item-meta">
           {type && <Tag small color={typeColor(type.id)}>{type.name}</Tag>}
           {cost && (
@@ -71,7 +73,12 @@ export function ItemCard({ item, selected, onClick, onLongPress, noWhere }: { it
             </span>
           )}
         </div>
-        {item.containerId && !noWhere && <div className="muted clip where">{containerPath(item.containerId, s.containers)}</div>}
+        {item.containerId && !noWhere && (
+          <div className="muted where">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M4 8.5 12 5l8 3.5v7L12 19l-8-3.5z" /><path d="M4 8.5 12 12l8-3.5M12 12v7" /></svg>
+            {containerPath(item.containerId, s.containers)}
+          </div>
+        )}
       </div>
     </button>
   );
@@ -86,6 +93,17 @@ export function useGridZoom(ready: unknown, onPinchStart?: () => void) {
   const [size, setSize] = useState(saved);
   useEffect(() => setSize(saved), [saved]);
   const clamp = (v: number) => Math.round(Math.min(280, Math.max(72, v)));
+  // The card under the fingers stays where it is on screen while the grid resizes around it.
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const pinAt = (x: number, y: number) => {
+    const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-item]');
+    anchor.current = el ? { id: el.dataset.item!, top: el.getBoundingClientRect().top } : null;
+  };
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    const el = a && grid.current?.querySelector<HTMLElement>(`[data-item="${a.id}"]`);
+    if (a && el) scrollBy(0, el.getBoundingClientRect().top - a.top);
+  }, [size]);
   useEffect(() => {
     const g = grid.current;
     if (!g) return;
@@ -95,6 +113,7 @@ export function useGridZoom(ready: unknown, onPinchStart?: () => void) {
     const start = (e: TouchEvent) => {
       if (e.touches.length !== 2) return;
       pinch = { d: dist(e.touches), size: latest };
+      pinAt((e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2);
       pinching = true;
       onPinch.current?.();
     };
@@ -108,6 +127,7 @@ export function useGridZoom(ready: unknown, onPinchStart?: () => void) {
       if (e.touches.length === 0) pinching = false;
       if (pinch && e.touches.length < 2) {
         pinch = null;
+        anchor.current = null;
         saveSettings({ gridSize: latest });
       }
     };
@@ -116,6 +136,7 @@ export function useGridZoom(ready: unknown, onPinchStart?: () => void) {
     const wheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
+      pinAt(e.clientX, e.clientY);
       latest = clamp(latest * Math.exp(-e.deltaY / 300));
       setSize(latest);
       clearTimeout(saveT);

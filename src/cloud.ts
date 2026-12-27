@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react';
 import { SUPABASE_KEY, SUPABASE_URL } from './cloud-config';
 import { applyCloudResults } from './sorting';
 import {
-  allRecords, clearDirty, getPhotoBlob, getRecord, hasPhoto, kvGet, kvSet, load, mergeRecords, purgeDeletedPhotos, putPhotoBlob, putRaw, setOnLocalChange, TABLES, takeDirty, type Table,
+  allRecords, clearDirty, getPhotoBlob, getRecord, hasPhoto, kvGet, kvSet, load, mergeRecords, photoIdsOf, purgeDeletedPhotos, putPhotoBlob, putRaw, setOnLocalChange, TABLES, takeDirty, type Table,
 } from './store';
 
 export const cloudEnabled = !!(SUPABASE_URL && SUPABASE_KEY);
@@ -123,8 +123,7 @@ async function pull() {
         delete merged.deletedAt;
         await putRaw(tbl, merged);
         changed = true;
-        const pid = merged.photoId as string | null | undefined;
-        if (pid && !(await hasPhoto(pid))) needPhotos.add(pid);
+        for (const pid of photoIdsOf(merged as { photoId?: string | null; photos?: string[] })) if (!(await hasPhoto(pid))) needPhotos.add(pid);
       } else if (!mine || mine.updatedAt < row.updated_at) {
         const rec = { ...(row.data as object), id: row.id, updatedAt: row.updated_at } as { id: string; updatedAt: number; deletedAt?: number; photoId?: string | null };
         if (row.deleted) rec.deletedAt = rec.deletedAt ?? row.updated_at;
@@ -132,7 +131,7 @@ async function pull() {
         await putRaw(tbl, rec);
         changed = true;
         // deleted elsewhere: the photo stays a week (purgeDeletedPhotos), in case it's undone or edited back to life
-        if (!row.deleted && rec.photoId && !(await hasPhoto(rec.photoId))) needPhotos.add(rec.photoId);
+        if (!row.deleted) for (const pid of photoIdsOf(rec as { photoId?: string | null; photos?: string[] })) if (!(await hasPhoto(pid))) needPhotos.add(pid);
       }
       if (!newest || row.synced_at > newest) newest = row.synced_at;
     }
@@ -172,8 +171,8 @@ async function push() {
     for (const rec of await allRecords(tbl)) {
       const key = `${tbl}|${rec.id}`;
       if (keys && !keys.has(key)) continue;
-      const photoId = (rec as { photoId?: string | null }).photoId;
-      if (photoId && !rec.deletedAt && !uploaded.has(photoId)) {
+      for (const photoId of rec.deletedAt ? [] : photoIdsOf(rec as { photoId?: string | null; photos?: string[] })) {
+        if (uploaded.has(photoId)) continue;
         const blob = await getPhotoBlob(photoId);
         if (blob) {
           const { error } = await sb!.storage.from('photos').upload(photoPath(photoId), blob, { upsert: true, contentType: blob.type || 'image/jpeg' });

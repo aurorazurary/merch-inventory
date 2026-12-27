@@ -2,10 +2,10 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Camera } from './Camera';
 import { fmt, fmtDate, itemCost } from './money';
 import { isUnsorted } from './sorting';
-import { getState, put, putMany, remove, uid, useStore } from './store';
+import { getState, photoIdsOf, put, putMany, remove, removeMany, turnPhoto, uid, useStore } from './store';
 import { SOURCES, type DateRange, type Item } from './types';
 import { BoxPick } from './Boxes';
-import { ask, CurrencySelect, toast, Photo, Sheet, Tag, typeColor } from './ui';
+import { ask, CurrencySelect, toast, Photo, Sheet, Tag, typeColor, useBack } from './ui';
 
 /** Most-used first, then most recent, without blanks or repeats. */
 function ranked(values: string[], limit: number): string[] {
@@ -67,6 +67,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
   const [dateMode, setDateMode] = useState<'exact' | 'range'>(item.date && item.date.from !== item.date.to ? 'range' : 'exact');
   const [otherSource, setOtherSource] = useState(false);
   const [retake, setRetake] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [pickedCur, setPickedCur] = useState<string | null>(null); // a currency picked before any amount is typed
   const up = (patch: Partial<Item>) => setD((x) => ({ ...x, ...patch }));
   const exists = s.items.some((i) => i.id === item.id);
@@ -142,18 +143,20 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
       ? [`${d.price.estimated ? '~' : ''}${fmt(d.price.amount, d.price.currency)}`, fmtDate(d.date)].filter(Boolean).join(' · ')
       : '';
 
+  const allPhotos = photoIdsOf(d);
   if (retake)
     return (
       <Camera
         containerId={d.containerId}
         onDone={async (ids) => {
-          // The camera made a fresh item per shot; keep the last shot's photo here and drop those extra items.
+          // The camera made a fresh item per shot; take their photos into this item and drop those extra items.
           const shots = ids.map((id) => getState().items.find((i) => i.id === id)).filter(Boolean) as Item[];
-          const last = shots[shots.length - 1];
-          if (last?.photoId) {
-            up({ photoId: last.photoId });
-            await put('items', { ...last, photoId: null });
-            for (const sh of shots) await remove('items', sh.id);
+          const got = shots.map((sh) => sh.photoId).filter((x): x is string => !!x);
+          if (got.length) {
+            const [cover, ...rest] = [...allPhotos, ...got];
+            up({ photoId: cover, photos: rest });
+            await putMany('items', shots.map((sh) => ({ ...sh, photoId: null })));
+            await removeMany('items', shots.map((sh) => sh.id));
           }
           setRetake(false);
         }}
@@ -162,7 +165,7 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
 
   return (
     <Sheet
-      title={exists && !isUnsorted(item) ? d.name || autoName || 'Item' : 'New item'}
+      title={exists ? 'Item' : 'New item'}
       onClose={close}
       footer={
         <>
@@ -185,12 +188,42 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
         </>
       }
     >
-      <div className="qa-photo">
-        <Photo id={d.photoId} tint={typeName ? typeColor(d.typeId) : undefined} />
-        <button className="btn small" onClick={() => setRetake(true)}>
-          {d.photoId ? 'Retake' : 'Take photo'}
+      <div className="photo-row">
+        {allPhotos.map((id, n) => (
+          <button key={id} type="button" className="photo-sq" aria-label={n ? `Photo ${n + 1}` : 'Cover photo'} onClick={() => setViewing(id)}>
+            <Photo small id={id} tint={typeName ? typeColor(d.typeId) : undefined} />
+          </button>
+        ))}
+        <button type="button" className="photo-sq add" aria-label="Add photo" onClick={() => setRetake(true)}>
+          <span aria-hidden>+</span>
         </button>
       </div>
+      {(d.name || autoName) && <div className="item-title">{d.name || autoName}</div>}
+      {viewing && allPhotos.includes(viewing) && (
+        <PhotoViewer
+          ids={allPhotos}
+          at={viewing}
+          onAt={setViewing}
+          onClose={() => setViewing(null)}
+          onTurn={async (id) => {
+            const nid = await turnPhoto(id);
+            if (!nid) return;
+            const list = allPhotos.map((x) => (x === id ? nid : x));
+            up({ photoId: list[0], photos: list.slice(1) });
+            setViewing(nid);
+          }}
+          onCover={(id) => {
+            const list = [id, ...allPhotos.filter((x) => x !== id)];
+            up({ photoId: list[0], photos: list.slice(1) });
+          }}
+          onDelete={async (id) => {
+            if (!(await ask('Delete photo?'))) return;
+            const list = allPhotos.filter((x) => x !== id);
+            up({ photoId: list[0] ?? null, photos: list.slice(1) });
+            setViewing(list[0] ?? null);
+          }}
+        />
+      )}
 
       {sug && (
         <div className="guess">
@@ -383,5 +416,42 @@ export function ItemForm({ item, onClose, onEditBundle, onNext }: { item: Item; 
       <datalist id="dl-poke">{ranked(s.items.map((i) => i.pokemon), 500).map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="dl-place">{ranked(s.items.map((i) => i.place), 500).map((x) => <option key={x} value={x} />)}</datalist>
     </Sheet>
+  );
+}
+
+/** One photo big, over everything. Turn it, make it the cover, or delete it; arrows go through the item's photos. */
+function PhotoViewer(p: { ids: string[]; at: string; onAt: (id: string) => void; onClose: () => void; onTurn: (id: string) => void; onCover: (id: string) => void; onDelete: (id: string) => void }) {
+  useBack(p.onClose);
+  const n = p.ids.indexOf(p.at);
+  const go = (k: number) => p.onAt(p.ids[(n + k + p.ids.length) % p.ids.length]);
+  return (
+    <div className="viewer" role="dialog" aria-modal="true" aria-label="Photo">
+      <button className="btn viewer-close" onClick={p.onClose}>
+        Close
+      </button>
+      <div className="viewer-pic">
+        <Photo id={p.at} />
+        {p.ids.length > 1 && (
+          <>
+            <button className="viewer-nav prev" aria-label="Previous photo" onClick={() => go(-1)}>‹</button>
+            <button className="viewer-nav next" aria-label="Next photo" onClick={() => go(1)}>›</button>
+          </>
+        )}
+      </div>
+      {p.ids.length > 1 && <div className="viewer-n">{n + 1} / {p.ids.length}</div>}
+      <div className="viewer-bar">
+        <button className="btn" onClick={() => p.onTurn(p.at)}>
+          ↻ Turn
+        </button>
+        {p.ids.length > 1 && (
+          <button className="btn" disabled={n === 0} onClick={() => p.onCover(p.at)}>
+            {n === 0 ? 'Cover ✓' : 'Make cover'}
+          </button>
+        )}
+        <button className="btn danger" onClick={() => p.onDelete(p.at)}>
+          Delete
+        </button>
+      </div>
+    </div>
   );
 }
