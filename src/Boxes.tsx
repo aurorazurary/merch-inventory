@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { containerPath, descendants } from './money';
 import { put, useStore } from './store';
 import type { Container, Item } from './types';
@@ -22,7 +22,19 @@ const FLAP: Record<Lid, { l: number[]; r: number[] }> = {
   open: { l: [-1.9, -3.3], r: [3.3, -4.1] }, // swung out to the left and right
 };
 const quad = (p: number[], q: number[], v: number[]) => `M${p[0]} ${p[1]} L${q[0]} ${q[1]} L${q[0] + v[0]} ${q[1] + v[1]} L${p[0] + v[0]} ${p[1] + v[1]} Z`;
+const flat = (l: Lid) => l === 'closed' || l === 'shut';
 export function BoxArt({ id, lid = 'closed' }: { id: string | null; lid?: Lid }) {
+  // Between flat and open the flaps pass through standing up, like a real swing, instead of sliding across and going flat.
+  const [shown, setShown] = useState<Lid>(lid);
+  useEffect(() => {
+    if ((flat(shown) && lid === 'open') || (shown === 'open' && flat(lid))) {
+      setShown('peek');
+      const t = setTimeout(() => setShown(lid), 160);
+      return () => clearTimeout(t);
+    }
+    setShown(lid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lid]);
   if (id === null)
     return (
       <svg className="boxart none" viewBox="-3 -3 30 26" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
@@ -30,9 +42,9 @@ export function BoxArt({ id, lid = 'closed' }: { id: string | null; lid?: Lid })
       </svg>
     );
   const col = typeColor(id);
-  const f = FLAP[lid];
+  const f = FLAP[shown];
   return (
-    <svg className={`boxart ${lid}`} viewBox="-3 -3 30 26" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
+    <svg className={`boxart ${shown}`} viewBox="-3 -3 30 26" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
       {/* colour laid on slightly off the lines, like marker over a sketch */}
       <path d="M4 8.5 12 12 20 8.5V15.5L12 19 4 15.5Z" fill={col} stroke="none" transform="translate(0.7 0.6)" />
       <path className="box-inside" d="M4 8.5 12 5 20 8.5 12 12Z" fill="currentColor" stroke="none" />
@@ -136,7 +148,7 @@ export function Held({ items, dropping }: { items: Item[]; dropping?: boolean })
 export async function dropInto(items: Item[], boxId: string | null, setLid: (l: Lid) => void, setDropping: (b: boolean) => void) {
   const fast = calm();
   setLid('open'); // flaps swing out
-  await wait(fast ? 0 : 380);
+  await wait(fast ? 0 : 460);
   setDropping(true); // a little hop, then the items fall in through the top
   await wait(fast ? 0 : 640);
   setLid('shut'); // flaps fold back, the box gives a small thud

@@ -353,7 +353,7 @@ button.list-row { font-weight: 800; }
 
 
 
-.boxart .flap { transition: d 0.38s cubic-bezier(0.3, 1.35, 0.5, 1); }
+.boxart .flap { transition: d 0.34s cubic-bezier(0.3, 1.12, 0.5, 1); }
 .boxart .box-inside { opacity: 0; transition: opacity 0.2s; }
 .boxart:is(.peek, .open) .box-inside { opacity: 0.22; }
 .box-tile.on .boxart { animation: box-hop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
